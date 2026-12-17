@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { AlertCircle, Loader, MessageCircle, Bot, ArrowLeft } from 'lucide-react';
+import { AlertCircle, Loader, MessageCircle, Bot } from 'lucide-react';
 import WhatsAppConversationsList from './whatsapp/WhatsAppConversationsList';
 import WhatsAppChatView from './whatsapp/WhatsAppChatView';
 import WhatsAppClientModal from './whatsapp/WhatsAppClientModal';
@@ -98,7 +98,7 @@ export default function WhatsAppModule() {
         <div className="flex items-center gap-3 min-w-0">
           <MessageCircle className="w-8 h-8 shrink-0" />
           <div className="min-w-0">
-            <h1 className="text-xl font-bold truncate">WhatsApp Business</h1>
+            <h1 className="text-xl font-bold truncate">Keloke WhatsApp</h1>
             <p className="text-sm text-green-100 truncate">{connection.phone_number_id ? 'Atención y ventas' : 'Conexión guardada'}</p>
           </div>
         </div>
@@ -157,42 +157,13 @@ export default function WhatsAppModule() {
               - Desktop: siempre visible (derecha)
               - Móvil: visible solo si hay seleccionado */}
           <div className={`flex-1 min-w-0 bg-white ${selectedContact ? 'block' : 'hidden md:block'} relative`}>
-            {/* Mini header SOLO móvil (para volver + nombre). Este sí queda, aunque el header verde se oculte */}
-            <div className="md:hidden bg-white border-b px-3 py-2 flex items-center gap-2">
-              <button
-                onClick={() => setSelectedContact(null)}
-                className="p-2 rounded-full hover:bg-gray-100"
-                aria-label="Volver a conversaciones"
-                title="Volver"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <div className="min-w-0">
-                <div className="font-semibold text-gray-900 truncate">
-                  {selectedContact?.contact_name || selectedContact?.phone_number || 'Chat'}
-                </div>
-                <div className="text-xs text-gray-500 truncate">{selectedContact?.phone_number || ''}</div>
-              </div>
-            </div>
-
-            {/* Vista real del chat */}
             <WhatsAppChatView
+              key={selectedContact?.phone_number || 'empty'}
               contact={selectedContact}
               connection={connection}
               onShowClientInfo={handleShowClientInfo}
+              onBack={() => setSelectedContact(null)}
             />
-
-            {/* BOTÓN FLOTANTE TIPO WHATSAPP (solo móvil y solo cuando hay chat abierto) */}
-            {selectedContact && (
-              <button
-                onClick={() => setSelectedContact(null)}
-                className="md:hidden fixed bottom-5 left-5 z-50 w-12 h-12 rounded-full bg-green-600 text-white shadow-lg flex items-center justify-center active:scale-95"
-                aria-label="Volver a conversaciones"
-                title="Volver"
-              >
-                <ArrowLeft className="w-6 h-6" />
-              </button>
-            )}
           </div>
         </div>
       ) : (
