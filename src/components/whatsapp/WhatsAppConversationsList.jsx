@@ -1,102 +1,91 @@
 import { useState, useEffect } from 'react';
-import { Search, Loader } from 'lucide-react';
+import { Search, Loader, RefreshCw } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import WhatsAppConversationItem from './WhatsAppConversationItem';
+
+const PAGE_SIZE = 25;
+const REFRESH_MS = 45_000;
 
 export default function WhatsAppConversationsList({ onSelectContact, selectedContact }) {
   const [contacts, setContacts] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    loadConversations();
-    
-    // Auto-refresh cada 5 segundos
-    const interval = setInterval(loadConversations, 5000);
-    
-    // Suscripción en tiempo real a nuevos mensajes
-    const subscription = supabase
-      .channel('whatsapp_messages_changes')
-      .on('postgres_changes', 
-        { event: '*', schema: 'public', table: 'whatsapp_messages' },
-        () => {
-          loadConversations();
+    const timer = setTimeout(() => {
+      setQuery(searchTerm.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    let disposed = false;
+    let running = false;
+    let pending = false;
+    let debounceTimer;
+    let controller;
+
+    async function load() {
+      if (disposed || document.hidden) return;
+      if (running) {
+        pending = true;
+        return;
+      }
+      running = true;
+      controller = new AbortController();
+      const deadline = setTimeout(() => controller.abort(), 12_000);
+      try {
+        const { data, error } = await supabase.rpc('keloke_whatsapp_inbox_page', {
+          p_search: query, p_offset: page * PAGE_SIZE, p_limit: PAGE_SIZE + 1,
+        }).abortSignal(controller.signal);
+        if (error) throw error;
+        if (disposed) return;
+        setContacts(data.slice(0, PAGE_SIZE));
+        setHasNext(data.length > PAGE_SIZE);
+        setLoadError(false);
+      } catch {
+        if (!disposed) setLoadError(true);
+      } finally {
+        clearTimeout(deadline);
+        running = false;
+        if (!disposed) {
+          setIsLoading(false);
+          if (pending) {
+            pending = false;
+            queueRefresh();
+          }
         }
-      )
-      .subscribe();
-
-    return () => {
-      clearInterval(interval);
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  async function loadConversations() {
-    try {
-      // Obtener todos los contactos ordenados por último mensaje
-      const { data: contactsData, error: contactsError } = await supabase
-        .from('whatsapp_contacts')
-        .select('*')
-        .order('last_message_at', { ascending: false });
-
-      if (contactsError) throw contactsError;
-
-      // Para cada contacto, obtener el último mensaje y contar no leídos
-      const contactsWithMessages = await Promise.all(
-        contactsData.map(async (contact) => {
-          // Último mensaje
-          // CORRECCIÓN ERROR 406: NO usar .single() con .limit(1)
-          // .single() espera un objeto pero .limit(1) devuelve un array
-          // Esto causa el header Accept: application/vnd.pgrst.object+json que genera 406
-          const { data: lastMsgArray } = await supabase
-            .from('whatsapp_messages')
-            .select('*')
-            .eq('phone_number', contact.phone_number)
-            .order('created_at', { ascending: false })
-            .limit(1);
-          
-          // Acceder al primer elemento del array (o null si está vacío)
-          const lastMsg = lastMsgArray?.[0] || null;
-
-          // Mensajes no leídos (solo entrantes)
-          const { count: unreadCount } = await supabase
-  .from('whatsapp_messages')
-  .select('id', { count: 'exact' })
-  .eq('phone_number', contact.phone_number)
-  .eq('direction', 'inbound')
-  .eq('is_read', false);
-
-          return {
-            contact,
-            lastMessage: lastMsg,
-            unreadCount: unreadCount || 0,
-          };
-        })
-      );
-
-      setContacts(contactsWithMessages);
-    } catch (err) {
-      console.error('Error loading conversations:', err);
-    } finally {
-      setIsLoading(false);
+      }
     }
-  }
 
-  const filteredContacts = contacts.filter(({ contact }) => {
-    const searchLower = searchTerm.toLowerCase();
-    return (
-      contact.contact_name?.toLowerCase().includes(searchLower) ||
-      contact.phone_number.includes(searchTerm)
-    );
-  });
+    function queueRefresh() {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(load, 400);
+    }
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <Loader className="w-8 h-8 animate-spin text-green-500" />
-      </div>
-    );
-  }
+    setIsLoading(true);
+    setLoadError(false);
+    load();
+    const interval = setInterval(load, REFRESH_MS);
+    document.addEventListener('visibilitychange', queueRefresh);
+    const channel = supabase.channel('keloke-inbox-page-' + crypto.randomUUID())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'whatsapp_messages' }, queueRefresh)
+      .subscribe();
+    return () => {
+      disposed = true;
+      controller?.abort();
+      clearTimeout(debounceTimer);
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', queueRefresh);
+      void supabase.removeChannel(channel);
+    };
+  }, [page, query, retry]);
 
   return (
     <div className="flex flex-col h-full bg-white border-r">
@@ -116,25 +105,44 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
 
       {/* Lista de conversaciones */}
       <div className="flex-1 overflow-y-auto">
-        {filteredContacts.length === 0 ? (
+        {loadError && (
+          <div role="alert" className="p-3 text-sm text-amber-900 bg-amber-50">
+            No pudimos actualizar la bandeja.
+            <button className="inline-flex items-center gap-1 ml-2 underline" onClick={() => setRetry(x => x + 1)}>
+              <RefreshCw className="w-3 h-3" /> Reintentar
+            </button>
+          </div>
+        )}
+        {isLoading ? (
+          <div role="status" aria-label="Cargando conversaciones" className="p-6 flex justify-center">
+            <Loader className="w-6 h-6 animate-spin text-green-500" />
+          </div>
+        ) : contacts.length === 0 && !loadError ? (
           <div className="text-center py-12 px-4">
             <p className="text-gray-500">
-              {searchTerm ? 'No se encontraron conversaciones' : 'No hay conversaciones activas'}
+              {query ? 'No se encontraron conversaciones' : 'No hay conversaciones activas'}
             </p>
           </div>
         ) : (
-          filteredContacts.map(({ contact, lastMessage, unreadCount }) => (
+          contacts.map(({ contact, last_message, unread_count }) => (
             <WhatsAppConversationItem
               key={contact.id}
               contact={contact}
-              lastMessage={lastMessage}
-              unreadCount={unreadCount}
+              lastMessage={last_message}
+              unreadCount={unread_count}
               isActive={selectedContact?.phone_number === contact.phone_number}
               onClick={() => onSelectContact(contact)}
             />
           ))
         )}
       </div>
+      {(page > 0 || hasNext) && (
+        <div className="border-t p-3 flex justify-between text-sm">
+          <button className="disabled:opacity-40" disabled={page === 0 || isLoading} onClick={() => setPage(p => p - 1)}>Anterior</button>
+          <span>Página {page + 1}</span>
+          <button className="disabled:opacity-40" disabled={!hasNext || isLoading} onClick={() => setPage(p => p + 1)}>Siguiente</button>
+        </div>
+      )}
     </div>
   );
 }

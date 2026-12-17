@@ -1,0 +1,7 @@
+# WhatsApp inbox: deployment and smoke test
+
+1. In the Keloke Supabase project, apply `src/sql/whatsapp_inbox_page.sql` first. It adds only a read-only, authenticated RPC and uses the existing table policies.
+2. Deploy the dashboard from this branch as a preview with the existing Keloke environment. Sign in with an authorized test/admin account. Open WhatsApp; verify its first page, next page, search by name/number and unread counts. Verify one inbox RPC per load and that retry is visible after a delayed/failed request.
+3. Review webhook configuration before deployment, preserving existing provider validation settings and secrets. Test the message types using a test number: stock questions should stay unread for manual follow-up, unsupported media should not produce sales replies, and normal text follows the existing flow within enabled hours. Do not deploy from a differently configured Supabase project.
+4. Send a test message to the test inbox with auto replies disabled, then enabled. Verify one private, generic alert in the open/hidden panel, independent of bot replies. The service worker supports Android's notification API with an open panel; web push with the whole panel closed still requires a subscription backend and delivery keys.
+5. Promote only after both systems are verified. If needed, roll back the dashboard and webhook to their prior builds; the additional read-only RPC need not be removed for roll back.

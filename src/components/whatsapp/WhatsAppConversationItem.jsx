@@ -1,3 +1,4 @@
+import { needsManualReview } from '../../supabase/functions/whatsapp-webhook/auto-reply-policy.mjs';
 import { User, Image, Mic, FileText, Video } from 'lucide-react';
 
 export default function WhatsAppConversationItem({ 
@@ -9,6 +10,7 @@ export default function WhatsAppConversationItem({
 }) {
   function getLastMessagePreview() {
     if (!lastMessage) return 'Sin mensajes';
+    if (lastMessage.message_type === 'unsupported') return 'Mensaje no compatible';
 
     switch (lastMessage.message_type) {
       case 'image':
@@ -96,6 +98,9 @@ export default function WhatsAppConversationItem({
           <p className="text-sm text-gray-600 truncate">
             {getLastMessagePreview()}
           </p>
+          {lastMessage?.direction === 'inbound' && needsManualReview(lastMessage.message_type, lastMessage.message) && (
+            <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">Por revisar</span>
+          )}
           {unreadCount > 0 && (
             <span className="flex-shrink-0 w-5 h-5 bg-green-500 text-white text-xs rounded-full flex items-center justify-center">
               {unreadCount}
