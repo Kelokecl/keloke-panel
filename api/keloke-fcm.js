@@ -30,7 +30,11 @@ async function mint(assertion) {
   });
   const minted=await bodyJson(mint);
   const expiry=Date.parse(minted.expireTime);
-  if (!mint.ok || typeof minted.accessToken!=="string" || !Number.isFinite(expiry)) throw safeStage("iam",mint.status);
+  if (!mint.ok || typeof minted.accessToken!=="string" || !Number.isFinite(expiry)) {
+    const reason=minted?.error?.details?.find(d=>d["@type"]==="type.googleapis.com/google.rpc.ErrorInfo")?.reason;
+    const stage=reason==="SERVICE_DISABLED"?"iam_disabled":reason==="IAM_PERMISSION_DENIED"?"iam_role_denied":reason==="ACCESS_TOKEN_SCOPE_INSUFFICIENT"?"iam_scope":"iam";
+    throw safeStage(stage,mint.status);
+  }
   return {token:minted.accessToken,expiry};
 }
 async function accessToken(assertion) {
