@@ -1,3 +1,4 @@
+import InstallKeloke from './InstallKeloke';
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { LogIn, Loader } from 'lucide-react';
@@ -30,6 +31,6 @@ export default function Login() {
       <div><label htmlFor="email">Correo electrónico</label><input id="email" name="email" type="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="tu@empresa.cl"/></div>
       <div><label htmlFor="password">Contraseña</label><input id="password" name="password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required placeholder="Tu contraseña"/></div>
       <button type="submit" disabled={loading} className="primary-button">{loading?<Loader size={17} className="animate-spin"/>:<LogIn size={17}/>} {loading?'Iniciando sesión…':'Ingresar a mi espacio'}</button>
-    </form><div className="login-footer">Acceso privado · Keloke SpA<br/>Marketing, redes sociales y ventas en un solo lugar.</div></div></section>
+    </form><InstallKeloke/><div className="login-footer">Acceso privado · Keloke SpA<br/>Marketing, redes sociales y ventas en un solo lugar.</div></div></section>
   </div>;
 }

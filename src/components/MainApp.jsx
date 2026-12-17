@@ -1,3 +1,4 @@
+import InstallKeloke from './InstallKeloke';
 import React, {lazy, Suspense} from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -34,7 +35,7 @@ export default function MainApp() {
     <div className="workspace-shell">
       <Sidebar />
       <div className="workspace-body">
-        <header className="workspace-header"><div><span className="header-eyebrow">KELOKE WORKSPACE</span><h1>{labels[pathname] || 'Keloke'}</h1></div><Link className="header-action" aria-label="Crear contenido" to="/content"><Plus size={17}/><span>Crear contenido</span></Link></header>
+        <header className="workspace-header"><div><span className="header-eyebrow">KELOKE WORKSPACE</span><h1>{labels[pathname] || 'Keloke'}</h1></div><div className="flex items-center gap-2">{pathname === "/whatsapp" && <InstallKeloke/>}<Link className="header-action" aria-label="Crear contenido" to="/content"><Plus size={17}/><span>Crear contenido</span></Link></div></header>
         <MessageAlerts />
         <main id="main-content" className={`workspace-content ${inbox ? 'is-inbox' : ''}`} key={pathname}>
         <Suspense fallback={<div className="loading-state">Cargando tu espacio…</div>}>

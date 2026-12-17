@@ -1,6 +1,6 @@
 // src/App.jsx
 import React from "react";
-import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 
@@ -14,6 +14,7 @@ import OAuthTikTokStart from "./components/OAuthTikTokStart";
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
+  const { pathname } = useLocation();
 
   if (loading) {
     return (
@@ -32,11 +33,12 @@ function PrivateRoute({ children }) {
     );
   }
 
-  return user ? children : <Navigate to="/login" replace />;
+  return user ? children : <Navigate to="/login" state={pathname === "/whatsapp" ? { returnToInbox: true } : null} replace />;
 }
 
 function AppRoutes() {
   const { user } = useAuth();
+  const { state } = useLocation();
 
   return (
     <Routes>
@@ -47,7 +49,7 @@ function AppRoutes() {
       {/* LOGIN */}
       <Route
         path="/login"
-        element={user ? <Navigate to="/dashboard" replace /> : <Login />}
+        element={user ? <Navigate to={state?.returnToInbox === true ? "/whatsapp" : "/dashboard"} replace /> : <Login />}
       />
 
       {/* ROOT */}
