@@ -70,6 +70,14 @@ export function AuthProvider({ children }) {
       if (signingOutRef.current) return;
       signingOutRef.current = true;
 
+      if (typeof window !== 'undefined' && window.KelokeAndroid?.postMessage) {
+        const tasks = [];
+        window.dispatchEvent(new CustomEvent('keloke-before-sign-out', {
+          detail: { waitUntil: task => tasks.push(task) }
+        }));
+        window.KelokeAndroid.postMessage('disable-notifications');
+        await withTimeout(Promise.allSettled(tasks), 2000, 'keloke native logout').catch(() => {});
+      }
       await withTimeout(supabase.auth.signOut(), 8000, "supabase.auth.signOut");
 
       if (mountedRef.current) setUser(null);
