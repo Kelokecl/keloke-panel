@@ -3,6 +3,13 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('push', event => {
   let message;
   try { message = event.data?.json(); } catch { return; }
+  if (message?.test === true) {
+    event.waitUntil(self.registration.showNotification('Prueba de avisos · Keloke', {
+      body: 'Los avisos están llegando a este dispositivo.', icon: '/keloke-inbox-192.png',
+      tag: 'keloke-push-test', data: { target: '/whatsapp' },
+    }));
+    return;
+  }
   if (!/^\d{1,19}$/.test(message?.id ?? '')) return;
   event.waitUntil(self.registration.showNotification(
     message.priority ? 'WhatsApp · requiere revisión' : 'Nuevo WhatsApp en Keloke',

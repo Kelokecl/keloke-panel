@@ -90,8 +90,14 @@ export default function MessageAlerts() {
   return <div className="message-alert-bar" aria-label="Alertas de mensajes">
     <span>{push.state === 'on' ? 'Avisos de WhatsApp activados en este dispositivo' : 'WhatsApp: recibe avisos aunque cierres la app'}</span>
     {push.supported && <button disabled={push.state === 'busy'} onClick={push.toggle}>
-      {push.state === 'on' ? 'Desactivar avisos' : push.state === 'busy' ? 'Configurando…' : 'Activar avisos de WhatsApp'}
+      {push.state === 'on' ? 'Desactivar avisos' : push.state === 'busy' ? 'Configurando…' : push.state === 'stale' ? 'Reactivar avisos de WhatsApp' : 'Activar avisos de WhatsApp'}
     </button>}
+    {push.state === 'on' && <button onClick={push.test} disabled={push.testState === 'sending'}>
+      {push.testState === 'sending' ? 'Enviando…' : 'Probar aviso'}
+    </button>}
+    {push.testState === 'accepted' && <span role="status">Chrome aceptó el aviso de prueba. Revisa las notificaciones de este equipo.</span>}
+    {push.testState === 'failed' && <span role="alert">No se pudo enviar la prueba.</span>}
+    {push.state === 'stale' && <span role="status">El registro del dispositivo venció. Reactiva los avisos aquí.</span>}
     {!push.supported && <span>Para avisos fuera de la app, usa Chrome en Android.</span>}
     {push.state === 'denied' && <span role="status">Permite las notificaciones de Keloke en Chrome.</span>}
     {push.state === 'failed' && <span role="alert">No se pudieron activar. Intenta desde Chrome en Android.</span>}

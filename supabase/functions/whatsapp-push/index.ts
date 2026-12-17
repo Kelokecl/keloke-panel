@@ -59,7 +59,13 @@ Deno.serve(async (req) => {
       const { data: devices, error: deviceError } = await db.from("whatsapp_push_devices")
         .select("user_id,endpoint,public_key,auth_secret").in("user_id", admins.map(a => a.id));
       if (deviceError) throw deviceError;
-      const outcomes = await Promise.all((devices || []).filter(d => endpointOK(d.endpoint)).map(async (d) => {
+      const targets = (devices || []).filter(d => endpointOK(d.endpoint));
+      if (!targets.length) return ok({ sent: 0 });
+      const { data: claimed, error: claimError } = await db.from("whatsapp_push_dispatch")
+        .upsert({ message_id: body.id }, { onConflict: "message_id", ignoreDuplicates: true }).select("message_id");
+      if (claimError) throw claimError;
+      if (!claimed?.length) return ok({ sent: 0, duplicate: true });
+      const outcomes = await Promise.all(targets.map(async (d) => {
         try {
           await webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.public_key, auth: d.auth_secret } },
             JSON.stringify({ id: body.id, priority: priority(inbound.message_type, inbound.message_content ?? "") }),
@@ -74,7 +80,11 @@ Deno.serve(async (req) => {
           return false;
         }
       }));
-      return ok({ sent: outcomes.filter(Boolean).length });
+      const sent = outcomes.filter(Boolean).length;
+      if (sent) await db.from("whatsapp_push_dispatch").update({ outcome:"accepted", accepted_devices:sent }).eq("message_id",body.id);
+      else await db.from("whatsapp_push_dispatch").delete().eq("message_id",body.id).eq("outcome","trying");
+      console.log("Keloke push dispatch", { accepted: sent, total: outcomes.length });
+      return ok({ sent });
     }
     const jwt = req.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     if (!jwt) return err(401,"session");
@@ -91,6 +101,28 @@ Deno.serve(async (req) => {
     }
     const endpoint = body.subscription?.endpoint ?? body.endpoint;
     if (!endpointOK(endpoint)) return err(400, "unsupported_browser");
+    if (body.op === "status" || body.op === "test") {
+      const { data: device, error } = await db.from("whatsapp_push_devices")
+        .select("public_key,auth_secret").eq("user_id",uid).eq("endpoint",endpoint).maybeSingle();
+      if (error) throw error;
+      if (body.op === "status") return ok({ active: Boolean(device) });
+      if (!device) return err(409, "device_missing");
+      const { keloke_push_private, keloke_push_public } = await config();
+      try {
+        await webpush.sendNotification({ endpoint, keys: { p256dh:device.public_key, auth:device.auth_secret } },
+          JSON.stringify({test:true}), { TTL:90, urgency:"high", timeout:5000, vapidDetails: {
+            subject:"https://keloke-panel.vercel.app", publicKey:keloke_push_public, privateKey:keloke_push_private,
+          } });
+        return ok({ accepted: true });
+      } catch (e) {
+        const status = (e as { statusCode?: number })?.statusCode;
+        if (status === 404 || status === 410) {
+          await db.from("whatsapp_push_devices").delete().eq("user_id",uid).eq("endpoint",endpoint);
+          return err(409,"device_expired");
+        }
+        return err(503,"test_not_accepted");
+      }
+    }
     if (body.op === "subscribe") {
       const { p256dh, auth } = body.subscription?.keys ?? {};
       if (typeof p256dh !== "string" || !/^B[A-Za-z0-9_-]{86}$/.test(p256dh) ||

@@ -23,28 +23,37 @@ const findWorker = async () => {
 };
 const call = async (body) => {
   const { data, error } = await supabase.functions.invoke('whatsapp-push', { body });
-  if (error || !data?.ok) throw new Error('push');
+  if (error || !data?.ok) {
+    const body = error?.context instanceof Response ? await error.context.json().catch(() => null) : data;
+    throw new Error(body?.code || 'push');
+  }
   return data;
 };
 export function useWhatsAppPush(adminId) {
   const [state, setState] = useState('off');
+  const [testState, setTestState] = useState('');
   const key = adminId ? `keloke-wa-push-confirmed:${adminId}` : '';
   useEffect(() => {
     if (!adminId || !supported() || Notification.permission !== 'granted') return;
     let alive = true;
-    (async () => {
+    async function check() {
       const worker = await navigator.serviceWorker.getRegistration(path);
       const subscription = await worker?.pushManager.getSubscription();
       if (!subscription || !alive || localStorage.getItem(key) !== 'yes') return;
-      if (alive) setState('on');
-    })().catch(() => {});
-    return () => { alive = false; };
+      const { active } = await call({ op:'status', endpoint:subscription.endpoint });
+      if (alive) setState(active ? 'on' : 'stale');
+    }
+    const verify = () => void check().catch(() => {});
+    verify();
+    window.addEventListener('focus',verify);
+    return () => { alive = false; window.removeEventListener('focus',verify); };
   }, [adminId, key]);
 
   const toggle = async () => {
     if (!supported() || state === 'busy') return;
     const wasOn = state === 'on';
     setState('busy');
+    setTestState('');
     try {
       if (!wasOn && await Notification.requestPermission() !== 'granted') {
         setState('denied');
@@ -62,6 +71,14 @@ export function useWhatsAppPush(adminId) {
         setState('off');
         return;
       }
+      if (subscription) {
+        const { active } = await call({ op:'status', endpoint:subscription.endpoint });
+        if (!active) {
+          await subscription.unsubscribe();
+          subscription = await worker.pushManager.getSubscription();
+          if (subscription) throw new Error('could_not_replace');
+        }
+      }
       if (!subscription) {
         const { publicKey } = await call({ op: 'key' });
         const bytes = Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/') + '='.repeat((4 - publicKey.length % 4) % 4)), c => c.charCodeAt(0));
@@ -74,5 +91,21 @@ export function useWhatsAppPush(adminId) {
       setState(wasOn ? 'on' : 'failed');
     }
   };
-  return { state, toggle, supported: supported() };
+  const test = async () => {
+    if (state !== 'on' || testState === 'sending') return;
+    setTestState('sending');
+    try {
+      const worker = await findWorker();
+      const subscription = await worker.pushManager.getSubscription();
+      if (!subscription) throw new Error('device_missing');
+      await call({ op:'test', endpoint:subscription.endpoint });
+      setTestState('accepted');
+    } catch (e) {
+      if (['device_missing','device_expired'].includes(e.message)) {
+        setState('stale');
+        setTestState('');
+      } else setTestState('failed');
+    }
+  };
+  return { state, toggle, test, testState, supported: supported() };
 }
