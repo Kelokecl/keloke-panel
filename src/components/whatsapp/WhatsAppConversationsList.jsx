@@ -10,6 +10,7 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
   const [contacts, setContacts] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(0);
   const [hasNext, setHasNext] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -41,8 +42,8 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
       controller = new AbortController();
       const deadline = setTimeout(() => controller.abort(), 12_000);
       try {
-        const { data, error } = await supabase.rpc('keloke_whatsapp_inbox_page', {
-          p_search: query, p_offset: page * PAGE_SIZE, p_limit: PAGE_SIZE + 1,
+        const { data, error } = await supabase.rpc(filter === 'all' ? 'keloke_whatsapp_inbox_page' : 'keloke_whatsapp_triage_page', {
+          ...(filter === 'all' ? {} : { p_filter: filter }), p_search: query, p_offset: page * PAGE_SIZE, p_limit: PAGE_SIZE + 1,
         }).abortSignal(controller.signal);
         if (error) throw error;
         if (disposed) return;
@@ -85,7 +86,7 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
       document.removeEventListener('visibilitychange', queueRefresh);
       void supabase.removeChannel(channel);
     };
-  }, [page, query, retry]);
+  }, [page, query, retry, filter]);
 
   return (
     <div className="flex flex-col h-full bg-white border-r">
@@ -101,6 +102,16 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
             className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
           />
         </div>
+      </div>
+
+      <div className="flex gap-2 border-b px-3 py-2" aria-label="Filtros de conversaciones">
+        {[['all','Todos'],['unread','No leídos'],['pending','Por atender']].map(([value,label]) => (
+          <button key={value} type="button" aria-pressed={filter === value}
+            className={`rounded-full px-3 py-1.5 text-sm ${filter === value ? 'bg-emerald-100 text-emerald-900 font-semibold' : 'bg-gray-100 text-gray-600'}`}
+            onClick={() => { setFilter(value); setPage(0); }}>
+            {label}
+          </button>
+        ))}
       </div>
 
       {/* Lista de conversaciones */}
@@ -120,7 +131,7 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
         ) : contacts.length === 0 && !loadError ? (
           <div className="text-center py-12 px-4">
             <p className="text-gray-500">
-              {query ? 'No se encontraron conversaciones' : 'No hay conversaciones activas'}
+              {query ? 'No se encontraron conversaciones' : filter === 'pending' ? 'No hay chats por atender' : filter === 'unread' ? 'No hay chats no leídos' : 'No hay conversaciones activas'}
             </p>
           </div>
         ) : (

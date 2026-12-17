@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 const url = Deno.env.get("SUPABASE_URL")!;
+const graphVersion = Deno.env.get("WA_GRAPH_VERSION") || "v24.0";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 const cors = {
@@ -30,15 +31,28 @@ Deno.serve(async (req) => {
     const contact = typeof input?.phone === "string" ? input.phone : "";
     const to = contact.replace(/\D/g, "");
     const body = typeof input?.message === "string" ? input.message.trim() : "";
-    if (!/^[0-9+ ()-]{7,24}$/.test(contact) || !/^\d{7,15}$/.test(to) || !body || body.length > 4096) {
-      return fail(400, "invalid");
-    }
+    if (!/^[0-9+ ()-]{7,24}$/.test(contact) || !/^\d{7,15}$/.test(to)) return fail(400, "invalid");
+    const op = input?.op ?? "send";
+    if (!["send", "status", "take", "resume"].includes(op)) return fail(400, "invalid");
+    if (op === "send" && (!body || body.length > 4096)) return fail(400, "invalid");
 
     const { data: history, error: historyErr } = await db.from("whatsapp_messages")
       .select("contact_name,created_at,timestamp").eq("phone_number", contact).eq("direction", "inbound")
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (historyErr) return fail(503, "unavailable");
     if (!history) return fail(404, "unknown_chat");
+
+    if (op === "status") {
+      const { data, error } = await db.from("whatsapp_chat_handoff").select("paused").eq("phone_number", to).maybeSingle();
+      if (error) return fail(503, "unavailable");
+      return json(200,{ ok: true, paused: Boolean(data?.paused) });
+    }
+    if (op !== "send") {
+      const paused = op === "take";
+      const { error } = await db.from("whatsapp_chat_handoff").upsert({ phone_number: to, paused, changed_at: new Date().toISOString() });
+      if (error) return fail(503, "unavailable");
+      return json(200,{ ok: true, paused });
+    }
     const lastInbound = Date.parse(history.timestamp || history.created_at);
     if (!Number.isFinite(lastInbound) || Date.now() - lastInbound >= 86_400_000) return fail(409, "window");
 
@@ -50,9 +64,13 @@ Deno.serve(async (req) => {
       return fail(503, "connection");
     }
 
+    const { error: pauseError } = await db.from("whatsapp_chat_handoff")
+      .upsert({ phone_number: to, paused: true, changed_at: new Date().toISOString() });
+    if (pauseError) return fail(503, "unavailable");
+
     let graph: Response;
     try {
-      graph = await fetch(`https://graph.facebook.com/v21.0/${connection.phone_number_id}/messages`, {
+      graph = await fetch(`https://graph.facebook.com/${graphVersion}/${connection.phone_number_id}/messages`, {
         method: "POST",
         headers: { authorization: `Bearer ${connection.access_token}`, "content-type": "application/json" },
         body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { body } }),

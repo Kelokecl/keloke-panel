@@ -47,6 +47,8 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
   const [messages, setMessages] = useState([]);
   const [messageText, setMessageText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [handoff, setHandoff] = useState(null);
+  const [changingHandoff, setChangingHandoff] = useState(false);
   const [sendNotice, setSendNotice] = useState('');
   const [older, setOlder] = useState([]);
   const [moreHistory, setMoreHistory] = useState(true);
@@ -314,6 +316,33 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
     if (isNearBottom) scrollToBottom();
   }, [messages, isNearBottom, scrollToBottom]);
 
+  const checkHandoff = useCallback(async () => {
+    if (!contact?.phone_number) return;
+    const { data } = await supabase.functions.invoke('whatsapp-manual-reply', {
+      body: { op: 'status', phone: contact.phone_number },
+    });
+    if (mountedRef.current && data?.ok) setHandoff(data.paused);
+  }, [contact?.phone_number]);
+
+  useEffect(() => { void checkHandoff().catch(() => {}); }, [checkHandoff]);
+
+  async function changeHandoff() {
+    if (changingHandoff || isSending) return;
+    setChangingHandoff(true);
+    setSendNotice('');
+    try {
+      const { data, error } = await supabase.functions.invoke('whatsapp-manual-reply', {
+        body: { op: handoff === true ? 'resume' : 'take', phone: contact.phone_number },
+      });
+      if (error || !data?.ok) throw new Error('handoff');
+      setHandoff(data.paused);
+    } catch {
+      setSendNotice('No se pudo cambiar quién atiende este chat. Intenta de nuevo.');
+    } finally {
+      setChangingHandoff(false);
+    }
+  }
+
   async function sendMessage() {
     if (!messageText.trim() || !contact?.phone_number || isSending || sendLock.current) return;
     const messageToSend = messageText.trim();
@@ -339,9 +368,11 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
           unknown_chat: 'Este chat no tiene un mensaje entrante registrado.',
         };
         setSendNotice(notices[result?.code] || 'No se pudo confirmar el envío. Revisa el chat antes de volver a enviarlo.');
+        void checkHandoff().catch(() => {});
         return;
       }
 
+      setHandoff(true);
       setMessageText((current) => current.trim() === messageToSend ? '' : current);
       if (!result.saved) setSendNotice('WhatsApp aceptó el mensaje, pero no se pudo guardar en el historial. No lo reenvíes.');
       setIsNearBottom(true);
@@ -630,6 +661,13 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
 
         <button onClick={() => onShowClientInfo(contact)} className="p-2 hover:bg-gray-100 rounded-full" title="Info">
           <Info className="w-5 h-5 text-gray-600" />
+        </button>
+      </div>
+
+      <div className="shrink-0 flex items-center justify-between gap-2 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900">
+        <span>{handoff === true ? 'Atiendes tú · IA pausada en este chat' : 'Atención del chat'}</span>
+        <button type="button" onClick={changeHandoff} disabled={changingHandoff || isSending} className="rounded-full border border-emerald-300 px-3 py-1 font-semibold">
+          {changingHandoff ? 'Guardando…' : handoff === true ? 'Devolver a IA' : 'Tomar chat'}
         </button>
       </div>
 
