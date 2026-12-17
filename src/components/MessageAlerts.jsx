@@ -95,6 +95,10 @@ export default function MessageAlerts() {
     {push.state === 'on' && <button onClick={push.test} disabled={push.testState === 'sending'}>
       {push.testState === 'sending' ? 'Enviando…' : 'Probar aviso'}
     </button>}
+    {push.supported && <button onClick={push.localTest} disabled={push.testState === 'sending'}>Prueba local</button>}
+    {push.testState === 'local-accepted' && <span role="status">Revisa si «Prueba local · Keloke» aparece al bajar la cortina de notificaciones.</span>}
+    {push.testState === 'local-permission' && <span role="alert">El teléfono no permite mostrar avisos. Revisa los permisos de Keloke y Chrome.</span>}
+    {push.testState === 'local-failed' && <span role="alert">No se pudo mostrar el aviso local. Cierra y vuelve a abrir la app.</span>}
     {push.testState === 'accepted' && <span role="status">Chrome aceptó el aviso de prueba. Revisa las notificaciones de este equipo.</span>}
     {push.testState === 'failed' && <span role="alert">No se pudo enviar la prueba.</span>}
     {push.state === 'stale' && <span role="status">El registro del dispositivo venció. Reactiva los avisos aquí.</span>}

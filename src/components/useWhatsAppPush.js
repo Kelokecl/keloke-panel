@@ -107,5 +107,24 @@ export function useWhatsAppPush(adminId) {
       } else setTestState('failed');
     }
   };
-  return { state, toggle, test, testState, supported: supported() };
+  const localTest = async () => {
+    if (!supported() || !adminId) return;
+    if (Notification.permission !== 'granted') {
+      setTestState('local-permission');
+      return;
+    }
+    try {
+      const worker = await findWorker();
+      await worker.showNotification('Prueba local · Keloke', {
+        body: 'Este aviso se generó en el teléfono, sin Internet.',
+        icon: '/keloke-inbox-192.png',
+        tag: 'keloke-local-notification-test',
+        data: { target:'/whatsapp' },
+      });
+      setTestState('local-accepted');
+    } catch (error) {
+      setTestState(error?.name === 'NotAllowedError' ? 'local-permission' : 'local-failed');
+    }
+  };
+  return { state, toggle, test, localTest, testState, supported: supported() };
 }
