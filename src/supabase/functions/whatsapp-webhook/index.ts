@@ -1,4 +1,3 @@
-import { needsManualReview } from "./auto-reply-policy.mjs";
 // Supabase Edge Function: whatsapp-webhook
 // Deno runtime
 
@@ -368,7 +367,7 @@ function buildOfferText(params: {
   const closeQ = pickCloseQuestion(product);
 
   return (
-    `¡Listo! 🙌 Soy el asistente virtual de *Keloke.cl*.\n` +
+    `¡Listo! 🙌 Soy tu asesor de *Keloke.cl*.\n` +
     `Para *${useCase || "tu caso"}* con *$${Number(budget).toLocaleString("es-CL")}* (${comuna}), estas son las mejores que encontré:\n\n` +
     `${lines}\n\n` +
     `${closeQ}`
@@ -587,7 +586,7 @@ async function buildAndSendReply(params: {
 
   if (!product) {
     const msg = looksLikeGreeting(inboundText)
-      ? "¡Hola! 🙌 Soy el asistente virtual de *Keloke.cl*. ¿Qué estás buscando hoy? (producto o link)"
+      ? "¡Hola! 🙌 Soy tu asesor de *Keloke.cl*. ¿Qué estás buscando hoy? (producto o link)"
       : "Te leo 🙌 ¿Qué producto estás buscando? (o mándame el link)";
     await upsertConversation(waId, { state: "ASK_PRODUCT" });
     await sendAndLogOutbound({ phoneNumberId, waId, accessToken, textBody: msg, contactName });
@@ -730,7 +729,7 @@ async function buildAndSendReply(params: {
     };
 
     const msg =
-      `¡Listo! 🙌 Soy el asistente virtual de *Keloke.cl*.\n` +
+      `¡Listo! 🙌 Soy tu asesor de *Keloke.cl*.\n` +
       `Te dejo 2 links directos para *${cleanProductQuery(String(p))}* hasta *$${b.toLocaleString("es-CL")}* (${co}):\n\n` +
       `✅ Opción 1 (búsqueda):\n${link1}\n\n` +
       `✅ Opción 2 (hasta tu presupuesto):\n${link2}\n\n` +
@@ -1020,10 +1019,9 @@ Deno.serve(async (req) => {
         ...(mediaFields ? mediaFields : {}),
       });
 
-      // Leave uncertain stock and unreadable messages unread for a human.
-      if (aiCfg?.auto_reply_enabled && accessToken &&
-          withinScheduleChile(aiCfg) && !needsManualReview(msgType, messageContent)) {
-        const inboundText = String(messageContent || "");
+      // ✅ Solo respondemos si Auto está ON y hay token
+      if (aiCfg?.auto_reply_enabled && accessToken) {
+        const inboundText = msgType === "text" ? String(messageContent || "") : String(messageContent || "");
         await buildAndSendReply({ phoneNumberId, waId, accessToken, aiCfg, contactName, inboundText });
       }
     }
