@@ -1,8 +1,23 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '../../lib/supabase';
 import { FileText, Download, Play, ExternalLink } from 'lucide-react';
 
 export default function WhatsAppMediaMessage({ message }) {
   const messageType = message?.message_type || 'text';
-  const mediaUrl = message?.media_url || null;
+  const path = message?.platform_response?.keloke_private_media;
+  const [archive, setArchive] = useState(null);
+  useEffect(() => {
+    if (typeof path !== 'string' || !/^outgoing\/[a-f0-9-]{36}$/.test(path)) return;
+    let alive = true;
+    const sign = async () => {
+      const { data } = await supabase.storage.from('keloke-wa-private').createSignedUrl(path, 3600);
+      if (alive && data?.signedUrl) setArchive({ path, url: data.signedUrl });
+    };
+    void sign().catch(() => {});
+    const timer = setInterval(() => void sign().catch(() => {}), 45 * 60 * 1000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [path]);
+  const mediaUrl = message?.media_url || (archive?.path === path ? archive?.url : null);
   const mime = message?.media_mime_type || '';
   const fileName = message?.media_filename || 'archivo';
   const caption = (message?.message || '').trim(); // ✅ tu esquema guarda caption en `message`
@@ -20,7 +35,7 @@ export default function WhatsAppMediaMessage({ message }) {
   if (!mediaUrl) {
     return (
       <div className="text-sm">
-        <p className="opacity-80">Archivo enviado ({messageType})</p>
+        <p className="opacity-80">{path ? 'Abriendo archivo…' : 'Adjunto sin vista previa'}</p>
         {caption ? <p className="mt-1">{caption}</p> : null}
       </div>
     );
@@ -32,6 +47,7 @@ export default function WhatsAppMediaMessage({ message }) {
         <img
           src={mediaUrl}
           alt={caption || 'Imagen'}
+          loading="lazy"
           className="rounded-lg w-full h-auto object-cover cursor-pointer hover:opacity-90"
           onClick={openMedia}
         />

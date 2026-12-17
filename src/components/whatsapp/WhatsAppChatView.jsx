@@ -5,43 +5,7 @@ import WhatsAppMediaMessage from './WhatsAppMediaMessage';
 import WhatsAppVoiceRecorder from './WhatsAppVoiceRecorder';
 import WhatsAppFileAttachment from './WhatsAppFileAttachment';
 
-const WA_GRAPH_VERSION = 'v21.0';
-const STORAGE_BUCKET = 'whatsapp-media';
-const MAX_FILE_BYTES = 16 * 1024 * 1024; // 16MB
-const FETCH_LIMIT = 200; // evita traer TODO el historial
-
-function safeExtFromMime(mime = '') {
-  const m = mime.split(';')[0].trim().toLowerCase();
-  const map = {
-    'image/jpeg': 'jpg',
-    'image/jpg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'video/mp4': 'mp4',
-    'video/quicktime': 'mov',
-    'application/pdf': 'pdf',
-    'text/plain': 'txt',
-    'application/msword': 'doc',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-    'application/vnd.ms-excel': 'xls',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
-    'audio/ogg': 'ogg',
-    'audio/webm': 'webm',
-    'audio/mpeg': 'mp3',
-    'audio/mp4': 'm4a',
-  };
-  if (map[m]) return map[m];
-  const slash = m.indexOf('/');
-  if (slash > -1) return m.slice(slash + 1) || 'bin';
-  return 'bin';
-}
-
-function inferMessageTypeFromFile(file) {
-  const t = (file?.type || '').toLowerCase();
-  if (t.startsWith('image/')) return 'image';
-  if (t.startsWith('video/')) return 'video';
-  return 'document';
-}
+const FETCH_LIMIT = 200;
 
 export default function WhatsAppChatView({ contact, connection, onShowClientInfo, onBack }) {
   const [messages, setMessages] = useState([]);
@@ -386,217 +350,43 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
     }
   }
 
-  async function sendAudio(audioBlob, durationSeconds) {
-    if (!audioBlob || !connection || !contact?.phone_number) return;
-
+  async function sendAttachment(file, caption = '') {
+    if (!contact?.phone_number || sendLock.current) throw new Error('Ya hay un envío en curso.');
+    sendLock.current = true;
     setIsSending(true);
-
-    const timeoutId = setTimeout(() => {
-      console.error('⚠️ Timeout al enviar audio, reseteando UI');
-      setIsSending(false);
-    }, 25000);
-
+    setSendNotice('');
     try {
-      const cleanPhone = contact.phone_number.replace(/\D/g, '');
-      const phoneNumberId = connection.phone_number_id;
-      const accessToken = connection.access_token;
-
-      if (!phoneNumberId || !accessToken) throw new Error('Falta phone_number_id o access_token en la conexión.');
-      if (audioBlob.size > MAX_FILE_BYTES) throw new Error('Audio demasiado grande. Máximo 16MB.');
-
-      const mime = audioBlob.type || 'audio/ogg;codecs=opus';
-      const ext = mime.includes('webm') ? 'webm' : 'ogg';
-      const filename = `out_${cleanPhone}_${Date.now()}.${ext}`;
-      const storagePath = `audio/${filename}`;
-
-      const { error: upErr } = await supabase.storage.from(STORAGE_BUCKET).upload(storagePath, audioBlob, {
-        contentType: mime,
-        cacheControl: '3600',
-        upsert: true,
-      });
-      if (upErr) throw new Error('No se pudo subir el audio a Storage.');
-
-      const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
-      const publicUrl = pub?.publicUrl || null;
-
-      const form = new FormData();
-      form.append('messaging_product', 'whatsapp');
-      form.append('file', new File([audioBlob], filename, { type: mime }));
-
-      const mediaUploadRes = await fetch(`https://graph.facebook.com/${WA_GRAPH_VERSION}/${phoneNumberId}/media`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}` },
-        body: form,
-      });
-
-      const mediaUploadJson = await mediaUploadRes.json();
-      if (!mediaUploadRes.ok) throw new Error(mediaUploadJson?.error?.message || 'Error subiendo media a WhatsApp');
-
-      const mediaId = mediaUploadJson?.id;
-      if (!mediaId) throw new Error('No se recibió media_id desde WhatsApp.');
-
-      const msgRes = await fetch(`https://graph.facebook.com/${WA_GRAPH_VERSION}/${phoneNumberId}/messages`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: cleanPhone,
-          type: 'audio',
-          audio: { id: mediaId },
-        }),
-      });
-
-      const msgJson = await msgRes.json();
-      if (!msgRes.ok) throw new Error(msgJson?.error?.message || 'Error enviando audio por WhatsApp');
-
-      const whatsappMessageId = msgJson?.messages?.[0]?.id ?? null;
-
-      const { error: insertError } = await supabase.from('whatsapp_messages').insert({
-        phone_number: contact.phone_number,
-        direction: 'outbound',
-        status: 'sent',
-        message_type: 'audio',
-        message: '',
-        message_content: '',
-        whatsapp_message_id: whatsappMessageId,
-        media_id: mediaId,
-        media_url: publicUrl,
-        media_mime_type: mime,
-        media_filename: filename,
-        media_size: audioBlob.size,
-        platform_response: {
-          storage_path: storagePath,
-          storage_public_url: publicUrl,
-          media_upload: mediaUploadJson,
-          message_send: msgJson,
-          duration_seconds: durationSeconds ?? null,
-        },
-      });
-
-      if (insertError) throw new Error(insertError.message);
-
-      setIsNearBottom(true);
-      await loadMessages({ reason: 'send-audio', showSpinner: false });
-      setTimeout(scrollToBottom, 50);
-    } catch (err) {
-      console.error('❌ [SEND_AUDIO_ERROR]', err);
-      alert('Error al enviar el audio: ' + (err?.message || err));
+      const body = new FormData();
+      body.append('phone', contact.phone_number);
+      body.append('file', file, file.name);
+      body.append('caption', caption);
+      const { data, error } = await supabase.functions.invoke('whatsapp-manual-reply', { body });
+      const result = error?.context instanceof Response ? await error.context.json().catch(() => null) : data;
+      if (error || !result?.ok) {
+        const issues = {
+          file_type: 'Este formato no está admitido. Para notas de voz usa OGG/Opus, MP3 o M4A.',
+          file_size: 'El máximo es 5 MB para imágenes y 16 MB para otros archivos.',
+          upload: 'WhatsApp no pudo abrir el archivo. Revisa el formato.',
+          session: 'Tu sesión no está activa. Vuelve a iniciar sesión.',
+          window: 'Pasaron 24 horas desde el último mensaje. WhatsApp no permite este envío libre.',
+          meta_auth: 'Meta rechazó la credencial del número de Keloke.',
+        };
+        void checkHandoff().catch(() => {});
+        throw new Error(issues[result?.code] || 'No se pudo confirmar el envío. Revisa el chat antes de reintentar.');
+      }
+      setHandoff(true);
+      if (!result.saved || !result.archived) setSendNotice('WhatsApp aceptó el archivo, pero no quedó guardado completo en el historial. No lo reenvíes.');
+      await loadMessages({ reason: 'send-attachment' });
     } finally {
-      clearTimeout(timeoutId);
       setIsSending(false);
+      sendLock.current = false;
     }
   }
 
-  async function sendFile(file, caption = '') {
-    if (!file || !connection || !contact?.phone_number) return;
-
-    setIsSending(true);
-
-    const timeoutId = setTimeout(() => {
-      console.error('⚠️ Timeout al enviar archivo, reseteando UI');
-      setIsSending(false);
-    }, 35000);
-
-    try {
-      const cleanPhone = contact.phone_number.replace(/\D/g, '');
-      const phoneNumberId = connection.phone_number_id;
-      const accessToken = connection.access_token;
-
-      if (!phoneNumberId || !accessToken) throw new Error('Falta phone_number_id o access_token en la conexión.');
-      if (file.size > MAX_FILE_BYTES) throw new Error('Archivo demasiado grande. Máximo 16MB.');
-
-      const messageType = inferMessageTypeFromFile(file);
-      const mime = file.type || 'application/octet-stream';
-      const ext = safeExtFromMime(mime);
-
-      const safeName = (file.name || `file.${ext}`).replace(/[^\w.\-]+/g, '_');
-      const filename = `out_${cleanPhone}_${Date.now()}_${safeName}`;
-      const storagePath = `${messageType}/${filename}`;
-
-      const { error: upErr } = await supabase.storage.from(STORAGE_BUCKET).upload(storagePath, file, {
-        contentType: mime,
-        cacheControl: '3600',
-        upsert: true,
-      });
-      if (upErr) throw new Error('No se pudo subir el archivo a Storage.');
-
-      const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
-      const publicUrl = pub?.publicUrl || null;
-
-      const form = new FormData();
-      form.append('messaging_product', 'whatsapp');
-      form.append('file', new File([file], filename, { type: mime }));
-
-      const mediaUploadRes = await fetch(`https://graph.facebook.com/${WA_GRAPH_VERSION}/${phoneNumberId}/media`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}` },
-        body: form,
-      });
-
-      const mediaUploadJson = await mediaUploadRes.json();
-      if (!mediaUploadRes.ok) throw new Error(mediaUploadJson?.error?.message || 'Error subiendo media a WhatsApp');
-
-      const mediaId = mediaUploadJson?.id;
-      if (!mediaId) throw new Error('No se recibió media_id desde WhatsApp.');
-
-      const body = {
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: cleanPhone,
-        type: messageType,
-      };
-
-      const cap = (caption || '').trim();
-      if (messageType === 'image') body.image = cap ? { id: mediaId, caption: cap } : { id: mediaId };
-      if (messageType === 'video') body.video = cap ? { id: mediaId, caption: cap } : { id: mediaId };
-      if (messageType === 'document')
-        body.document = cap ? { id: mediaId, caption: cap, filename: safeName } : { id: mediaId, filename: safeName };
-
-      const msgRes = await fetch(`https://graph.facebook.com/${WA_GRAPH_VERSION}/${phoneNumberId}/messages`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-
-      const msgJson = await msgRes.json();
-      if (!msgRes.ok) throw new Error(msgJson?.error?.message || 'Error enviando archivo por WhatsApp');
-
-      const whatsappMessageId = msgJson?.messages?.[0]?.id ?? null;
-
-      const { error: insertError } = await supabase.from('whatsapp_messages').insert({
-        phone_number: contact.phone_number,
-        direction: 'outbound',
-        status: 'sent',
-        message_type: messageType,
-        message: cap || '',
-        message_content: cap || '',
-        whatsapp_message_id: whatsappMessageId,
-        media_id: mediaId,
-        media_url: publicUrl,
-        media_mime_type: mime,
-        media_filename: safeName,
-        media_size: file.size,
-        platform_response: {
-          storage_path: storagePath,
-          storage_public_url: publicUrl,
-          media_upload: mediaUploadJson,
-          message_send: msgJson,
-        },
-      });
-
-      if (insertError) throw new Error(insertError.message);
-
-      setIsNearBottom(true);
-      await loadMessages({ reason: 'send-file', showSpinner: false });
-      setTimeout(scrollToBottom, 50);
-    } catch (err) {
-      console.error('❌ [SEND_FILE_ERROR]', err);
-      alert('Error al enviar el archivo: ' + (err?.message || err));
-    } finally {
-      clearTimeout(timeoutId);
-      setIsSending(false);
-    }
+  function sendAudio(blob) {
+    const mime = blob.type || 'audio/ogg;codecs=opus';
+    const ext = mime.includes('webm') ? 'webm' : mime.includes('mp4') ? 'm4a' : 'ogg';
+    return sendAttachment(new File([blob], `nota-de-voz.${ext}`, { type: mime }));
   }
 
   function getStatusIcon(status) {
@@ -736,7 +526,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
       <div className="shrink-0 bg-white border-t px-2 py-2 md:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {sendNotice && <p role="alert" className="px-4 py-2 text-sm text-amber-800 bg-amber-50">{sendNotice}</p>}
         <div className="flex items-end gap-2 relative">
-          <WhatsAppFileAttachment onSendFile={sendFile} disabled={isSending} />
+          <WhatsAppFileAttachment onSendFile={sendAttachment} disabled={isSending} />
 
           <textarea
             value={messageText}

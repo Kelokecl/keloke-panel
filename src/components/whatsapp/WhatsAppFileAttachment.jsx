@@ -23,8 +23,8 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > MAX_FILE_BYTES) {
-      alert('El archivo es demasiado grande. Máximo 16MB.');
+    if (file.size > (file.type.startsWith('image/') ? 5 * 1024 * 1024 : MAX_FILE_BYTES)) {
+      alert('El máximo es 5 MB para imágenes y 16 MB para otros archivos.');
       return;
     }
 
@@ -84,7 +84,7 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
   if (selectedFile) {
     const isImage = selectedFile.type.startsWith('image/');
     const isVideo = selectedFile.type.startsWith('video/');
-    const showCaption = isImage || isVideo || true; // documentos también pueden llevar caption (WhatsApp lo soporta)
+    const showCaption = !selectedFile.type.startsWith('audio/'); // documentos también pueden llevar caption (WhatsApp lo soporta)
 
     return (
       <div className="absolute bottom-full left-0 right-0 mb-2 bg-white rounded-lg shadow-lg p-4 border">
@@ -154,7 +154,7 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+        accept=".jpg,.jpeg,.png,.mp4,.3gp,.ogg,.aac,.mp3,.m4a,.amr,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
         onChange={handleFileSelect}
         className="hidden"
       />

@@ -14,6 +14,16 @@ const json = (status: number, data: Record<string, unknown>) =>
   Response.json(data, { status, headers: cors });
 const fail = (status: number, code: string) => json(status, { ok: false, code });
 
+const types: Record<string,string> = {
+  "image/jpeg":"image", "image/png":"image", "video/mp4":"video", "video/3gpp":"video",
+  "audio/mpeg":"audio", "audio/mp4":"audio", "audio/aac":"audio", "audio/amr":"audio", "audio/ogg":"audio",
+  "application/pdf":"document", "text/plain":"document",
+  "application/msword":"document", "application/vnd.openxmlformats-officedocument.wordprocessingml.document":"document",
+  "application/vnd.ms-excel":"document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"document",
+  "application/vnd.ms-powerpoint":"document", "application/vnd.openxmlformats-officedocument.presentationml.presentation":"document",
+};
+const graphRoot = `https://graph.facebook.com/${graphVersion}`;
+const maxBytes = 16 * 1024 * 1024;
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return fail(405, "method");
@@ -27,13 +37,25 @@ Deno.serve(async (req) => {
     if (roleError) return fail(503, "unavailable");
     if (!profile?.is_active || profile.role !== "admin") return fail(403, "role");
 
-    const input = await req.json().catch(() => null);
+    const multipart = req.headers.get("content-type")?.startsWith("multipart/form-data") ?? false;
+    const contentLength = Number(req.headers.get("content-length") ?? 0);
+    if (contentLength > maxBytes + 16384) return fail(413,"file_size");
+    const form = multipart ? await req.formData().catch(() => null) : null;
+    const input = multipart ? { phone: form?.get("phone"), op: "media" } : await req.json().catch(() => null);
+    const file = form?.get("file");
+    const mime = file instanceof File ? file.type.toLowerCase().split(";")[0].trim() : "";
+    const type = Object.hasOwn(types,mime) ? types[mime] : "";
+    const name = file instanceof File ? file.name.replace(/[\u0000-\u001f/\\]/g,"_").slice(0,150) : "";
+    const caption = String(form?.get("caption") ?? "").trim().slice(0,1024);
+    if (multipart && (!(file instanceof File) || !type || !file.size)) return fail(400,"file_type");
+    if (file instanceof File && file.size > (type === "image" ? 5 * 1024 * 1024 : maxBytes)) return fail(413,"file_size");
     const contact = typeof input?.phone === "string" ? input.phone : "";
     const to = contact.replace(/\D/g, "");
     const body = typeof input?.message === "string" ? input.message.trim() : "";
     if (!/^[0-9+ ()-]{7,24}$/.test(contact) || !/^\d{7,15}$/.test(to)) return fail(400, "invalid");
     const op = input?.op ?? "send";
-    if (!["send", "status", "take", "resume"].includes(op)) return fail(400, "invalid");
+    if (!["send", "status", "take", "resume", "media"].includes(op)) return fail(400, "invalid");
+    if (op === "media" && !multipart) return fail(400,"file_type");
     if (op === "send" && (!body || body.length > 4096)) return fail(400, "invalid");
 
     const { data: history, error: historyErr } = await db.from("whatsapp_messages")
@@ -47,7 +69,7 @@ Deno.serve(async (req) => {
       if (error) return fail(503, "unavailable");
       return json(200,{ ok: true, paused: Boolean(data?.paused) });
     }
-    if (op !== "send") {
+    if (op === "take" || op === "resume") {
       const paused = op === "take";
       const { error } = await db.from("whatsapp_chat_handoff").upsert({ phone_number: to, paused, changed_at: new Date().toISOString() });
       if (error) return fail(503, "unavailable");
@@ -68,12 +90,39 @@ Deno.serve(async (req) => {
       .upsert({ phone_number: to, paused: true, changed_at: new Date().toISOString() });
     if (pauseError) return fail(503, "unavailable");
 
+    let mediaId: string | null = null;
+    let storedPath: string | null = null;
+    let graphPayload: Record<string, unknown> = { messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { body } };
+    if (op === "media" && file instanceof File) {
+      const data = new FormData();
+      data.append("messaging_product","whatsapp");
+      data.append("type",mime);
+      data.append("file",file,name || "archivo");
+      let uploaded: Response;
+      try {
+        uploaded = await fetch(`${graphRoot}/${connection.phone_number_id}/media`, {
+          method:"POST", headers:{ authorization:`Bearer ${connection.access_token}` },
+          body:data, signal:AbortSignal.timeout(20_000),
+        });
+      } catch { return fail(502,"upload"); }
+      const graphMedia = await uploaded.json().catch(() => null);
+      if (!uploaded.ok || !graphMedia?.id) {
+        if (uploaded.status === 401 || Number(graphMedia?.error?.code) === 190) return fail(502,"meta_auth");
+        return fail(502,"upload");
+      }
+      mediaId = String(graphMedia.id);
+      const media: Record<string,unknown> = { id:mediaId };
+      if (type === "document") media.filename = name || "archivo";
+      if (caption && type !== "audio") media.caption = caption;
+      graphPayload = { messaging_product:"whatsapp", recipient_type:"individual", to, type, [type]:media };
+    }
+
     let graph: Response;
     try {
-      graph = await fetch(`https://graph.facebook.com/${graphVersion}/${connection.phone_number_id}/messages`, {
+      graph = await fetch(`${graphRoot}/${connection.phone_number_id}/messages`, {
         method: "POST",
         headers: { authorization: `Bearer ${connection.access_token}`, "content-type": "application/json" },
-        body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { body } }),
+        body: JSON.stringify(graphPayload),
         signal: AbortSignal.timeout(12_000),
       });
     } catch {
@@ -91,14 +140,23 @@ Deno.serve(async (req) => {
 
     const waId = result?.messages?.[0]?.id;
     if (!waId) return fail(502, "uncertain");
+    if (op === "media" && file instanceof File) {
+      const path = `outgoing/${crypto.randomUUID()}`;
+      try {
+        const { error: archiveError } = await db.storage.from("keloke-wa-private").upload(path,file,{contentType:mime});
+        if (!archiveError) storedPath = path;
+      } catch { /* Meta already accepted the file; do not ask the operator to resend. */ }
+    }
+    const content = op === "media" ? (caption || "") : body;
     const { error: saveError } = await db.from("whatsapp_messages").insert({
       phone_number: contact, to_number: to, contact_name: history.contact_name,
-      message: body, message_content: body, direction: "outbound",
-      status: "sent", message_type: "text", is_read: true, whatsapp_message_id: waId,
-      platform_response: result,
+      message: content, message_content: content, direction: "outbound",
+      status: "sent", message_type: op === "media" ? type : "text", is_read: true, whatsapp_message_id: waId,
+      platform_response: { ...result, reply_source:"manual", keloke_private_media:storedPath },
+      ...(op === "media" && file instanceof File ? { media_id:mediaId, media_filename:name || "archivo", media_mime_type:mime, media_size:file.size } : {}),
     });
     if (saveError) console.error("Manual reply accepted but history insert failed", saveError.code);
-    return json(200, { ok: true, saved: !saveError });
+    return json(200, { ok: true, saved: !saveError, archived: op !== "media" || Boolean(storedPath) });
   } catch {
     return fail(500, "unavailable");
   }
