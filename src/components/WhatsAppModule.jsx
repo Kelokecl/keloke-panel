@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { AlertCircle, Loader, MessageCircle, Bot } from 'lucide-react';
 import WhatsAppConversationsList from './whatsapp/WhatsAppConversationsList';
@@ -7,6 +8,8 @@ import WhatsAppClientModal from './whatsapp/WhatsAppClientModal';
 import WhatsAppAIConfig from './whatsapp/WhatsAppAIConfig';
 
 export default function WhatsAppModule() {
+  const [query, setQuery] = useSearchParams();
+  const requestedId = query.get('m');
   const [connection, setConnection] = useState(null);
   const [selectedContact, setSelectedContact] = useState(null);
   const [showClientModal, setShowClientModal] = useState(false);
@@ -19,6 +22,21 @@ export default function WhatsAppModule() {
     loadConnection();
     loadAIConfig();
   }, []);
+
+  useEffect(() => {
+    if (!/^\d{1,19}$/.test(requestedId ?? '')) return;
+    let current = true;
+    (async () => {
+      const { data } = await supabase.from('whatsapp_messages')
+        .select('phone_number,contact_name').eq('id', requestedId).eq('direction', 'inbound').maybeSingle();
+      if (current && data?.phone_number) {
+        setSelectedContact(data);
+        setCurrentView('chat');
+      }
+      if (current) setQuery({}, { replace: true });
+    })().catch(() => {});
+    return () => { current = false; };
+  }, [requestedId, setQuery]);
 
   async function loadConnection() {
     try {

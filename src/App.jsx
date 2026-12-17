@@ -14,7 +14,7 @@ import OAuthTikTokStart from "./components/OAuthTikTokStart";
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   if (loading) {
     return (
@@ -33,7 +33,7 @@ function PrivateRoute({ children }) {
     );
   }
 
-  return user ? children : <Navigate to="/login" state={pathname === "/whatsapp" ? { returnToInbox: true } : null} replace />;
+  return user ? children : <Navigate to="/login" state={pathname === "/whatsapp" ? { returnToInbox: true, message: new URLSearchParams(search).get("m") } : null} replace />;
 }
 
 function AppRoutes() {
@@ -49,7 +49,7 @@ function AppRoutes() {
       {/* LOGIN */}
       <Route
         path="/login"
-        element={user ? <Navigate to={state?.returnToInbox === true ? "/whatsapp" : "/dashboard"} replace /> : <Login />}
+        element={user ? <Navigate to={state?.returnToInbox === true ? (/^\d{1,19}$/.test(state.message ?? "") ? `/whatsapp?m=${state.message}` : "/whatsapp") : "/dashboard"} replace /> : <Login />}
       />
 
       {/* ROOT */}

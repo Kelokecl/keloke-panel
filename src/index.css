@@ -10,3 +10,12 @@
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 
 .workspace-sidebar nav{scrollbar-width:thin;scrollbar-color:#466256 transparent}.workspace-content{scrollbar-width:thin;scrollbar-color:#c0cebf transparent}
+
+/* Installed WhatsApp opens as a focused mobile inbox, not a dashboard. */
+@media (display-mode: standalone) and (max-width: 767px) {
+  .keloke-whatsapp-shell .workspace-header,
+  .keloke-whatsapp-shell .workspace-sidebar,
+  .keloke-whatsapp-shell .mobile-menu,
+  .keloke-whatsapp-shell .sidebar-scrim { display: none; }
+  .keloke-whatsapp-shell .message-alert-bar { padding-top: max(7px, env(safe-area-inset-top)); }
+}

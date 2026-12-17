@@ -32,7 +32,7 @@ export default function MainApp() {
   const inbox = ['/instagram','/whatsapp'].includes(pathname);
 
   return (
-    <div className="workspace-shell">
+    <div className={`workspace-shell ${pathname === '/whatsapp' ? 'keloke-whatsapp-shell' : ''}`}>
       <Sidebar />
       <div className="workspace-body">
         <header className="workspace-header"><div><span className="header-eyebrow">KELOKE WORKSPACE</span><h1>{labels[pathname] || 'Keloke'}</h1></div><div className="flex items-center gap-2">{pathname === "/whatsapp" && <InstallKeloke/>}<Link className="header-action" aria-label="Crear contenido" to="/content"><Plus size={17}/><span>Crear contenido</span></Link></div></header>

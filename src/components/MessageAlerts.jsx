@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
+import { useWhatsAppPush } from './useWhatsAppPush';
 
 const channels = new Set(['instagram']);
 export default function MessageAlerts() {
   const { user } = useAuth();
+  const push = useWhatsAppPush(user?.role === 'admin' ? user.id : null);
   const [notice, setNotice] = useState(null);
-  const [permission, setPermission] = useState(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
   const seen = useRef(new Set());
   useEffect(() => {
     if (!user || user.role !== 'admin') return;
@@ -31,17 +32,17 @@ export default function MessageAlerts() {
       } catch { /* Keep the in-panel alert when desktop notifications are unavailable. */ }
     };
 
-    const publish = (title, target, key) => {
+    const publish = (title, target, key, desktop = true) => {
       if (seen.current.has(key)) return;
       seen.current.add(key);
       if (seen.current.size > 500) seen.current.delete(seen.current.values().next().value);
       setNotice({ title, target });
-      void notify(title, target, key);
+      if (desktop) void notify(title, target, key);
     };
 
     const announceWhatsApp = row => {
       if (active && row?.id != null && row.direction === 'inbound' && Date.parse(row.created_at) >= started) {
-        publish('Nuevo mensaje de WhatsApp', '/whatsapp', `keloke-wa-${row.id}`);
+        publish('Nuevo mensaje de WhatsApp', `/whatsapp?m=${row.id}`, `keloke-wa-${row.id}`, false);
       }
     };
 
@@ -78,19 +79,22 @@ export default function MessageAlerts() {
     return () => { active = false; clearInterval(interval); window.removeEventListener('focus', poll); supabase.removeChannel(subscription); };
   }, [user?.id, user?.role]);
   useEffect(() => {
-    if (user?.role === 'admin' && permission === 'granted' && 'serviceWorker' in navigator) {
+    if (user?.role === 'admin' && typeof Notification !== 'undefined' && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
       // An isolated worker only delivers notifications; it does not intercept app traffic.
       void navigator.serviceWorker.register('/keloke-notification-worker.js', {
         scope: '/keloke-alerts/',
       }).catch(() => {});
     }
-  }, [user?.role, permission]);
+  }, [user?.role, push.state]);
   if (user?.role !== 'admin') return null;
   return <div className="message-alert-bar" aria-label="Alertas de mensajes">
-    <span className="">Avisos de mensajes mientras el panel esté abierto.</span>
-    {permission === 'default' && <button className="" onClick={async () => setPermission(await Notification.requestPermission())}>Activar avisos del navegador</button>}
-    {permission === 'granted' && <span className="text-xs text-green-700">Avisos del navegador activados</span>}
-    {permission === 'denied' && <span className="text-xs text-gray-600">Avisos bloqueados por el navegador; verás los avisos aquí.</span>}
+    <span>{push.state === 'on' ? 'Avisos de WhatsApp activados en este dispositivo' : 'WhatsApp: recibe avisos aunque cierres la app'}</span>
+    {push.supported && <button disabled={push.state === 'busy'} onClick={push.toggle}>
+      {push.state === 'on' ? 'Desactivar avisos' : push.state === 'busy' ? 'Configurando…' : 'Activar avisos de WhatsApp'}
+    </button>}
+    {!push.supported && <span>Para avisos fuera de la app, usa Chrome en Android.</span>}
+    {push.state === 'denied' && <span role="status">Permite las notificaciones de Keloke en Chrome.</span>}
+    {push.state === 'failed' && <span role="alert">No se pudieron activar. Intenta desde Chrome en Android.</span>}
     {notice && <div role="status" className="w-full flex justify-between rounded bg-green-50 p-3"><Link className="font-semibold text-green-900" to={notice.target}>{notice.title} · Abrir</Link><button aria-label="Cerrar aviso" onClick={() => setNotice(null)}>×</button></div>}
   </div>;
 }
