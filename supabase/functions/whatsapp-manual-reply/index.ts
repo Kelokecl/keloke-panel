@@ -24,6 +24,23 @@ const types: Record<string,string> = {
 };
 const graphRoot = `https://graph.facebook.com/${graphVersion}`;
 const maxBytes = 16 * 1024 * 1024;
+const mimeByExtension: Record<string, string> = {
+  jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", mp4:"video/mp4", "3gp":"video/3gpp",
+  mp3:"audio/mpeg", m4a:"audio/mp4", aac:"audio/aac", amr:"audio/amr", ogg:"audio/ogg", opus:"audio/ogg",
+  pdf:"application/pdf", txt:"text/plain", doc:"application/msword", docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls:"application/vnd.ms-excel", xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt:"application/vnd.ms-powerpoint", pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+function supportedMime(file: File): string {
+  const reported = file.type.toLowerCase().split(";")[0].trim();
+  if (Object.hasOwn(types, reported)) return reported;
+  if (reported === "image/jpg") return "image/jpeg";
+  if (reported === "audio/x-m4a") return "audio/mp4";
+  if (reported === "application/ogg") return "audio/ogg";
+  if (reported && reported !== "application/octet-stream" && reported !== "binary/octet-stream") return "";
+  const ext = file.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  return Object.hasOwn(mimeByExtension, ext) ? mimeByExtension[ext] : "";
+}
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return fail(405, "method");
@@ -43,7 +60,7 @@ Deno.serve(async (req) => {
     const form = multipart ? await req.formData().catch(() => null) : null;
     const input = multipart ? { phone: form?.get("phone"), op: "media" } : await req.json().catch(() => null);
     const file = form?.get("file");
-    const mime = file instanceof File ? file.type.toLowerCase().split(";")[0].trim() : "";
+    const mime = file instanceof File ? supportedMime(file) : "";
     const type = Object.hasOwn(types,mime) ? types[mime] : "";
     const name = file instanceof File ? file.name.replace(/[\u0000-\u001f/\\]/g,"_").slice(0,150) : "";
     const caption = String(form?.get("caption") ?? "").trim().slice(0,1024);
@@ -97,7 +114,7 @@ Deno.serve(async (req) => {
       const data = new FormData();
       data.append("messaging_product","whatsapp");
       data.append("type",mime);
-      data.append("file",file,name || "archivo");
+      data.append("file", file.type === mime ? file : file.slice(0, file.size, mime), name || "archivo");
       let uploaded: Response;
       try {
         uploaded = await fetch(`${graphRoot}/${connection.phone_number_id}/media`, {
