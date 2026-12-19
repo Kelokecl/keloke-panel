@@ -1,114 +1,74 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { FileText, Download, Play, ExternalLink } from 'lucide-react';
+import { Download } from 'lucide-react';
+
+const isPrivatePath = (path) => typeof path === 'string' && /^(incoming|outgoing)\/[a-f0-9-]{36}$/.test(path);
 
 export default function WhatsAppMediaMessage({ message }) {
-  const messageType = message?.message_type || 'text';
-  const path = message?.platform_response?.keloke_private_media;
+  const type = message.message_type || 'text';
+  const details = message.platform_response || {};
+  const path = details.keloke_private_media;
+  const legacyPath = details.storage_path;
   const [archive, setArchive] = useState(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const fileName = (message.media_filename || 'archivo').replace(/[\u0000-\u001f/\\]/g, '_');
   useEffect(() => {
-    if (typeof path !== 'string' || !/^outgoing\/[a-f0-9-]{36}$/.test(path)) return;
+    if (!isPrivatePath(path)) return;
     let alive = true;
     const sign = async () => {
-      const { data } = await supabase.storage.from('keloke-wa-private').createSignedUrl(path, 3600);
-      if (alive && data?.signedUrl) setArchive({ path, url: data.signedUrl });
+      try {
+        const bucket = supabase.storage.from('keloke-wa-private');
+        const [view, download] = await Promise.all([
+          bucket.createSignedUrl(path, 3600),
+          bucket.createSignedUrl(path, 3600, { download: fileName }),
+        ]);
+        if (alive) setArchive({ path, view: view.data?.signedUrl, download: download.data?.signedUrl });
+      } catch {
+        if (alive) setArchive({ path });
+      }
     };
-    void sign().catch(() => {});
-    const timer = setInterval(() => void sign().catch(() => {}), 45 * 60 * 1000);
+    void sign();
+    const timer = setInterval(() => void sign(), 45 * 60 * 1000);
     return () => { alive = false; clearInterval(timer); };
-  }, [path]);
-  const mediaUrl = message?.media_url || (archive?.path === path ? archive?.url : null);
-  const mime = message?.media_mime_type || '';
-  const fileName = message?.media_filename || 'archivo';
-  const caption = (message?.message || '').trim(); // ✅ tu esquema guarda caption en `message`
+  }, [path, fileName]);
 
-  function openMedia() {
-    if (!mediaUrl) return;
-    window.open(mediaUrl, '_blank', 'noopener,noreferrer');
+  const entry = archive?.path === path ? archive : null;
+  const url = isPrivatePath(path) ? entry?.view : message.media_url;
+  const downloadUrl = entry?.download || (url && typeof legacyPath === 'string' && /^inbound\/[0-9]+\/[\w.-]+$/.test(legacyPath)
+    ? supabase.storage.from('whatsapp-media').getPublicUrl(legacyPath, { download: fileName }).data?.publicUrl
+    : url);
+  const caption = (message.message || '').trim().replace(/^\[(?:image|video|audio|voice|sticker|document)\](?:\s*|(?=\s))/i, '');
+  if (['text', 'interactive', 'button', 'location'].includes(type)) {
+    return <p className="text-sm whitespace-pre-wrap break-words">{message.message}</p>;
+  }
+  if (type === 'reaction') {
+    return message.message && message.message !== '[reaction]'
+      ? <p className="text-sm">Reaccionó: {message.message}</p>
+      : <p className="text-sm opacity-75">Reacción sin emoji disponible</p>;
+  }
+  if (!url) {
+    const reason = details.note === 'file_too_large' ? 'El adjunto supera el límite de archivo del panel.'
+      : isPrivatePath(path) && !entry ? 'Abriendo adjunto…' : 'Adjunto no disponible en el historial.';
+    return <div className="text-sm"><p>{reason}</p>{caption && <p>{caption}</p>}</div>;
   }
 
-  if (messageType === 'text' || !messageType) {
-    return <p className="text-sm whitespace-pre-wrap break-words">{message?.message}</p>;
-  }
-
-  // Si es media pero aún no hay URL, igual muestra algo
-  if (!mediaUrl) {
-    return (
-      <div className="text-sm">
-        <p className="opacity-80">{path ? 'Abriendo archivo…' : 'Adjunto sin vista previa'}</p>
-        {caption ? <p className="mt-1">{caption}</p> : null}
-      </div>
-    );
-  }
-
-  if (messageType === 'image') {
-    return (
-      <div className="max-w-xs">
-        <img
-          src={mediaUrl}
-          alt={caption || 'Imagen'}
-          loading="lazy"
-          className="rounded-lg w-full h-auto object-cover cursor-pointer hover:opacity-90"
-          onClick={openMedia}
-        />
-        {caption ? <p className="mt-2 text-sm">{caption}</p> : null}
-      </div>
-    );
-  }
-
-  if (messageType === 'video') {
-    return (
-      <div className="max-w-xs">
-        <video controls className="rounded-lg w-full h-auto" preload="metadata">
-          <source src={mediaUrl} type={mime || 'video/mp4'} />
-          Tu navegador no soporta video HTML5.
-        </video>
-        {caption ? <p className="mt-2 text-sm">{caption}</p> : null}
-      </div>
-    );
-  }
-
-  if (messageType === 'audio' || messageType === 'voice') {
-    return (
-      <div className="flex items-center gap-3 p-3 bg-white/10 rounded-lg max-w-sm">
-        <Play className="w-5 h-5 flex-shrink-0" />
-        <audio controls className="flex-1 h-8" preload="metadata">
-          <source src={mediaUrl} type={mime || 'audio/ogg'} />
-        </audio>
-        <button
-          onClick={openMedia}
-          className="p-1 rounded hover:bg-black/5"
-          title="Abrir"
-        >
-          <ExternalLink className="w-4 h-4" />
-        </button>
-      </div>
-    );
-  }
-
-  if (messageType === 'document') {
-    return (
-      <a
-        href={mediaUrl}
-        download={fileName}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex items-center gap-3 p-4 bg-white/10 rounded-lg hover:bg-white/20 transition-colors max-w-sm"
-      >
-        <FileText className="w-10 h-10 flex-shrink-0" />
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium truncate">{fileName || 'Documento'}</p>
-          <p className="text-xs opacity-75">{mime || 'Archivo'}</p>
-          {caption ? <p className="text-xs mt-1 opacity-80 line-clamp-2">{caption}</p> : null}
-        </div>
-        <Download className="w-5 h-5 flex-shrink-0" />
+  return (
+    <div className="max-w-xs space-y-2">
+      {!previewFailed && ['image', 'sticker'].includes(type) &&
+        <img src={url} alt={type === 'sticker' ? 'Sticker' : 'Imagen adjunta'} loading="lazy"
+          className={type === 'sticker' ? 'w-28 h-28 object-contain' : 'rounded-lg max-w-full h-auto'}
+          onError={() => setPreviewFailed(true)} />}
+      {!previewFailed && type === 'video' &&
+        <video controls playsInline className="rounded-lg w-full" preload="metadata" src={url} onError={() => setPreviewFailed(true)} />}
+      {!previewFailed && ['audio', 'voice'].includes(type) &&
+        <audio controls className="w-full" preload="metadata" src={url} onError={() => setPreviewFailed(true)} />}
+      {previewFailed && <p className="text-xs">Sin vista previa. Puedes intentar descargarlo.</p>}
+      {caption && <p className="text-sm whitespace-pre-wrap break-words">{caption}</p>}
+      <a href={downloadUrl} download={fileName} rel="noopener noreferrer"
+        className="flex items-center gap-2 text-sm underline break-all">
+        <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+        Descargar {fileName}
       </a>
-    );
-  }
-
-  if (messageType === 'sticker') {
-    return <img src={mediaUrl} alt="Sticker" className="w-32 h-32 object-contain" />;
-  }
-
-  return null;
+    </div>
+  );
 }

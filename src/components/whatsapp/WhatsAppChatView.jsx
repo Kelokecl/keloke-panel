@@ -364,7 +364,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
       const result = error?.context instanceof Response ? await error.context.json().catch(() => null) : data;
       if (error || !result?.ok) {
         const issues = {
-          file_type: 'Este formato no está admitido. Para notas de voz usa OGG/Opus, MP3 o M4A.',
+          file_type: 'WhatsApp no admite este formato. Prueba JPG/PNG, MP4/3GP, MP3/M4A/OGG, PDF o un documento de Office.',
           file_size: 'El máximo es 5 MB para imágenes y 16 MB para otros archivos.',
           upload: 'WhatsApp no pudo abrir el archivo. Revisa el formato.',
           session: 'Tu sesión no está activa. Vuelve a iniciar sesión.',
@@ -387,6 +387,20 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
     const mime = blob.type || 'audio/ogg;codecs=opus';
     const ext = mime.includes('webm') ? 'webm' : mime.includes('mp4') ? 'm4a' : 'ogg';
     return sendAttachment(new File([blob], `nota-de-voz.${ext}`, { type: mime }));
+  }
+
+  const visibleMessages = [...new Map([...older, ...messages].map((m) => [m.id, m])).values()];
+  const visibleMessageIds = new Set(visibleMessages.map((m) => m.whatsapp_message_id).filter(Boolean));
+  const reactions = new Map();
+  for (const entry of visibleMessages) {
+    const parent = entry.platform_response?.keloke_reaction_to;
+    if (entry.message_type !== 'reaction' || !parent) continue;
+    if (!reactions.has(parent)) reactions.set(parent, new Map());
+    const byContact = reactions.get(parent);
+    const sender = entry.from_number || entry.phone_number || entry.direction;
+    const at = Date.parse(entry.timestamp || entry.created_at) || 0;
+    const previous = byContact.get(sender);
+    if (!previous || at >= previous.at) byContact.set(sender, { at, emoji: entry.message || '' });
   }
 
   function getStatusIcon(status) {
@@ -485,7 +499,11 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
             <Loader className="w-6 h-6 animate-spin text-green-500" />
           </div>
         ) : (
-          [...new Map([...older, ...messages].map((m) => [m.id, m])).values()].map((msg) => {
+          visibleMessages.map((msg) => {
+            if (msg.message_type === 'reaction' && visibleMessageIds.has(msg.platform_response?.keloke_reaction_to)) return null;
+            if (msg.message_type === 'reaction' && msg.platform_response?.keloke_reaction_to && !msg.message) return null;
+            const emojis = [...(reactions.get(msg.whatsapp_message_id)?.values() ?? [])]
+              .map(({ emoji }) => emoji).filter(Boolean);
             const normalized = {
               ...msg,
               message_content: msg.message_content ?? msg.message ?? '',
@@ -503,6 +521,9 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
                   }`}
                 >
                   <WhatsAppMediaMessage message={normalized} />
+                  {emojis.length > 0 && <div aria-label="Reacciones" className="mt-1 flex gap-1 text-sm">
+                    {emojis.map((emoji, i) => <span key={i} className="rounded-full border px-1.5 bg-white">{emoji}</span>)}
+                  </div>}
 
                   <div className="flex items-center justify-end gap-1 mt-1">
                     <span className="text-[10px] text-gray-500">

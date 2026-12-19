@@ -154,7 +154,7 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".jpg,.jpeg,.png,.mp4,.3gp,.ogg,.aac,.mp3,.m4a,.amr,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+        accept=".jpg,.jpeg,.png,.mp4,.3gp,.ogg,.aac,.mp3,.m4a,.amr,.opus,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
         onChange={handleFileSelect}
         className="hidden"
       />
