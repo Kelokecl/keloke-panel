@@ -1,3 +1,4 @@
+import ResumeChat from './ResumeChat';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import ChatTools from "./ChatTools";
 import { Phone, Search, X, Reply, ChevronDown, Copy, MessageCircle, Send, User, Info, Loader, CheckCheck, Check, RefreshCw, ArrowLeft } from 'lucide-react';
@@ -42,6 +43,23 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
   const [isSending, setIsSending] = useState(false);
   const [handoff, setHandoff] = useState(null);
   const [changingHandoff, setChangingHandoff] = useState(false);
+  const [cutoff,setCutoff]=useState(null),[now,tick]=useState(Date.now),[resume,toggleResume]=useState(false);
+  const [blocked,setBlocked]=useState(false);
+  const delta=useRef(0);
+  const latest=messages.reduce((t,m)=>m.direction==='inbound'?Math.max(t,Date.parse(m.timestamp||m.created_at)||0):t,0);
+  const deadline=Math.max(cutoff||0,latest?latest+86400000:0);
+  const closed=blocked||(deadline>0&&deadline<=now);
+  useEffect(()=>{
+    if(!deadline)return;
+    const refresh=()=>tick(Date.now()+delta.current);
+    refresh();
+    const timer=setTimeout(refresh,Math.max(100,deadline-Date.now()-delta.current+50));
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',refresh)};
+  },[deadline]);
+  useEffect(()=>{
+    if(latest&&latest+86400000>Date.now()+delta.current){setBlocked(false);toggleResume(false)}
+  },[latest]);
   const [sendNotice, setSendNotice] = useState('');
   const [older, setOlder] = useState([]);
   const [moreHistory, setMoreHistory] = useState(true);
@@ -187,7 +205,10 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
     const { data } = await supabase.functions.invoke('whatsapp-manual-reply', {
       body: { op: 'status', phone: contact.phone_number },
     });
-    if (mountedRef.current && data?.ok) setHandoff(data.paused);
+    if (mountedRef.current && data?.ok) {
+      setHandoff(data.paused);
+      if(data.serverTime&&data.until){delta.current=data.serverTime-Date.now();tick(data.serverTime);setCutoff(data.until)}
+    }
   }, [contact?.phone_number]);
 
   useEffect(() => { void checkHandoff().catch(() => {}); }, [checkHandoff]);
@@ -211,6 +232,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
 
   async function sendMessage() {
     if (!messageText.trim() || !contact?.phone_number || isSending || sendLock.current) return;
+    if(closed){toggleResume(true);return}
     const messageToSend = messageText.trim();
     sendLock.current = true;
     setIsSending(true);
@@ -222,6 +244,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
       });
       const result = error?.context instanceof Response ? await error.context.json().catch(() => null) : data;
       if (error || !result?.ok) {
+        if(result?.code==='window'){setBlocked(true);return}
         const notices = {
           session: 'Tu sesión no está activa. Vuelve a iniciar sesión antes de enviar.',
           role: 'Esta cuenta no tiene permiso para enviar mensajes desde Keloke.',
@@ -269,6 +292,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
       const { data, error } = await supabase.functions.invoke('whatsapp-manual-reply', { body });
       const result = error?.context instanceof Response ? await error.context.json().catch(() => null) : data;
       if (error || !result?.ok) {
+        if(result?.code==='window')setBlocked(true);
         const issues = {
           file_type: 'WhatsApp no admite este formato. Prueba JPG/PNG, MP4/3GP, MP3/M4A/OGG, PDF o un documento de Office.',
           file_size: 'El máximo es 5 MB para imágenes y 16 MB para otros archivos.',
@@ -457,10 +481,15 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
       {!isNearBottom&&search===null&&<button className="kw-down" onClick={scrollToBottom}><ChevronDown size={16}/>Ir al último mensaje</button>}
       {reply&&<div className="kw-quote flex items-center gap-2"><div className="flex-1 truncate"><strong>Responder · </strong>{summary(reply)}</div><button title="Quitar cita" onClick={()=>setReply(null)}><X size={19}/></button></div>}
       <div className="shrink-0 bg-white border-t px-2 py-2 md:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          {resume&&<ResumeChat phone={phone} onClose={()=>toggleResume(false)} onSent={saved=>{toggleResume(false);setHandoff(true);setSendNotice(saved?'Meta aceptó la plantilla. Espera la respuesta para enviar tu borrador.':'Meta aceptó la plantilla, pero no se guardó en el historial. No la reenvíes.');void loadMessages()}}/>}
+          {closed&&<div className="flex gap-2 items-center justify-between px-2 py-2 text-xs rounded-xl mb-1" style={{background:'#18352f',color:'#d0eee4'}}>
+            <span>{deadline&&deadline<=now?'Respuesta libre cerrada el '+new Date(deadline).toLocaleString('es-CL',{timeZone:'America/Santiago',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false})+'.':'Respuesta libre cerrada.'} {messageText?'Borrador sin enviar.':'Espera una respuesta o usa una plantilla.'}</span>
+            <button className="shrink-0 rounded-full px-3 py-2 font-semibold" style={{color:'#062c22',background:'#6ae2b4'}} onClick={()=>toggleResume(true)}>Plantillas</button>
+          </div>}
           {sendNotice && <p role="alert" className="px-4 py-2 text-sm text-amber-800 bg-amber-50">{sendNotice}</p>}
         <div className="kw-compose flex items-end relative">
           <ChatTools insert={insert}/>
-          <WhatsAppFileAttachment onSendFile={sendAttachment} disabled={isSending} />
+          <WhatsAppFileAttachment onSendFile={sendAttachment} disabled={isSending||closed} />
 
           <textarea
             ref={input} maxLength={4096} value={messageText}
@@ -471,7 +500,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
                 sendMessage();
               }
             }}
-            placeholder="Mensaje"
+            placeholder={closed?"Borrador":"Mensaje"}
             rows={1}
             className="min-w-0 flex-1 px-4 py-2 border rounded-full resize-none focus:outline-none focus:ring-2 focus:ring-green-500"
           />
@@ -485,7 +514,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
               {isSending ? <Loader className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
             </button>
           ) : (
-            <WhatsAppVoiceRecorder onSendAudio={sendAudio} disabled={isSending} />
+            <WhatsAppVoiceRecorder onSendAudio={sendAudio} disabled={isSending||closed} />
           )}
         </div>
       </div>

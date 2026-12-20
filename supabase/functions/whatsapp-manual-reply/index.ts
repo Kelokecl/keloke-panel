@@ -71,20 +71,22 @@ Deno.serve(async (req) => {
     const body = typeof input?.message === "string" ? input.message.trim() : "";
     if (!/^[0-9+ ()-]{7,24}$/.test(contact) || !/^\d{7,15}$/.test(to)) return fail(400, "invalid");
     const op = input?.op ?? "send";
-    if (!["send", "status", "take", "resume", "media"].includes(op)) return fail(400, "invalid");
+    if (!["send", "status", "take", "resume", "media", "list_templates", "template"].includes(op)) return fail(400, "invalid");
     if (op === "media" && !multipart) return fail(400,"file_type");
     if (op === "send" && (!body || body.length > 4096)) return fail(400, "invalid");
 
     const { data: history, error: historyErr } = await db.from("whatsapp_messages")
       .select("contact_name,created_at,timestamp").eq("phone_number", contact).eq("direction", "inbound")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      .order("timestamp",{ascending:false,nullsFirst:false}).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (historyErr) return fail(503, "unavailable");
     if (!history) return fail(404, "unknown_chat");
 
+    const lastInbound = Date.parse(history.timestamp || history.created_at);
+    const until = Number.isFinite(lastInbound) ? lastInbound+86400000 : 0;
     if (op === "status") {
       const { data, error } = await db.from("whatsapp_chat_handoff").select("paused").eq("phone_number", to).maybeSingle();
       if (error) return fail(503, "unavailable");
-      return json(200,{ ok: true, paused: Boolean(data?.paused) });
+      return json(200,{ ok: true, paused: Boolean(data?.paused), until, serverTime:Date.now() });
     }
     if (op === "take" || op === "resume") {
       const paused = op === "take";
@@ -92,15 +94,50 @@ Deno.serve(async (req) => {
       if (error) return fail(503, "unavailable");
       return json(200,{ ok: true, paused });
     }
-    const lastInbound = Date.parse(history.timestamp || history.created_at);
-    if (!Number.isFinite(lastInbound) || Date.now() - lastInbound >= 86_400_000) return fail(409, "window");
+    const templateOp=op==="list_templates" || op==="template";
+    if (!templateOp && Date.now()>=until) return json(409,{ok:false,code:"window",until});
 
     const { data: connections, error: connErr } = await db.from("social_connections")
-      .select("phone_number_id,access_token").eq("platform", "whatsapp").eq("is_active", true).limit(2);
+      .select("phone_number_id,access_token,waba_id").eq("platform", "whatsapp").eq("is_active", true).limit(2);
     if (connErr) return fail(503, "unavailable");
     const connection = connections?.[0];
     if (connections?.length !== 1 || !/^\d+$/.test(connection?.phone_number_id ?? "") || !connection?.access_token) {
       return fail(503, "connection");
+    }
+
+    let chosen:{name:string;language:string;text:string;category:string}|undefined;
+    if(templateOp){
+      if(!/^\d+$/.test(connection.waba_id||""))return fail(503,"connection");
+      const list:{name:string;language:string;text:string;category:string}[]=[];
+      let cursor="";
+      try{
+        for(let i=0;i<5;i++){
+          const params=new URLSearchParams({fields:"name,status,language,category,components",limit:"100"});
+          if(cursor)params.set("after",cursor);
+          const res=await fetch(graphRoot+"/"+connection.waba_id+"/message_templates?"+params,{
+            headers:{authorization:"Bearer "+connection.access_token},signal:AbortSignal.timeout(6000)
+          });
+          const parsed=await res.json();
+          if(!res.ok||!Array.isArray(parsed.data))return fail(502,"templates_unavailable");
+          for(const t of parsed.data){
+            if(t.status!=="APPROVED"||!["UTILITY","MARKETING"].includes(t.category)||t.name==="hello_world")continue;
+            const parts=t.components;
+            if(!Array.isArray(parts)||parts.length!==1||parts[0].type!=="BODY")continue;
+            const text=parts[0].text;
+            if(typeof text!=="string"||!text.trim()||text.includes("{{"))continue;
+            list.push({name:t.name,language:t.language,text,category:t.category});
+          }
+          cursor=parsed.paging?.cursors?.after;
+          if(!parsed.paging?.next||!cursor)break;
+        }
+      }catch{return fail(502,"templates_unavailable")}
+      const {data:permission,error:lookupError}=await db.from("keloke_address_book").select("marketing").eq("phone_number",contact).maybeSingle();
+      if(lookupError)return fail(503,"unavailable");
+      const marketing=permission?.marketing??"pending";
+      if(op==="list_templates")return json(200,{ok:true,templates:list,marketing});
+      chosen=list.find(t=>t.name===input.name&&t.language===input.language&&t.text===input.text&&t.category===input.category);
+      if(!chosen||input.confirmed!==true||input.replyTo)return fail(400,"invalid_template");
+      if(marketing==="withdrawn"||(chosen.category==="MARKETING"&&marketing!=="granted"))return fail(403,"permission");
     }
 
     const replyTo = multipart ? form?.get("replyTo") : input?.replyTo;
@@ -141,6 +178,7 @@ Deno.serve(async (req) => {
       graphPayload = { messaging_product:"whatsapp", recipient_type:"individual", to, type, [type]:media };
     }
 
+    if(chosen)graphPayload={messaging_product:"whatsapp",recipient_type:"individual",to,type:"template",template:{name:chosen.name,language:{code:chosen.language}}};
     if(replyTo)graphPayload.context = { message_id:replyTo };
     let graph: Response;
     try {
@@ -172,12 +210,12 @@ Deno.serve(async (req) => {
         if (!archiveError) storedPath = path;
       } catch { /* Meta already accepted the file; do not ask the operator to resend. */ }
     }
-    const content = op === "media" ? (caption || "") : body;
+    const content = chosen ? chosen.text : op === "media" ? (caption || "") : body;
     const { error: saveError } = await db.from("whatsapp_messages").insert({
       phone_number: contact, to_number: to, contact_name: history.contact_name,
       message: content, message_content: content, direction: "outbound",
       status: "sent", message_type: op === "media" ? type : "text", is_read: true, whatsapp_message_id: waId,
-      platform_response: { ...result, reply_source:"manual", keloke_reply_to:replyTo||null, keloke_private_media:storedPath },
+      platform_response: { ...result, reply_source:"manual", ...(chosen?{template_name:chosen.name,template_language:chosen.language}:{}), keloke_reply_to:replyTo||null, keloke_private_media:storedPath },
       ...(op === "media" && file instanceof File ? { media_id:mediaId, media_filename:name || "archivo", media_mime_type:mime, media_size:file.size } : {}),
     });
     if (saveError) console.error("Manual reply accepted but history insert failed", saveError.code);
