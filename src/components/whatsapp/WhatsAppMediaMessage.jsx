@@ -1,3 +1,4 @@
+import VoiceNote from './VoiceNote';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import AttachmentViewer,{formatOf,canPreview,sizeOf} from './AttachmentViewer';
@@ -56,6 +57,7 @@ export default function WhatsAppMediaMessage({ message }) {
     return <div className="text-sm"><strong>{fileName}</strong><p>{reason}</p>{isPrivatePath(path)&&entry&&<button className="underline" onClick={()=>setRetry(v=>v+1)}>Reintentar</button>}{caption && <p>{caption}</p>}</div>;
   }
 
+  if(!previewFailed&&['voice','audio'].includes(type))return <VoiceNote key={url} url={url} download={downloadUrl} name={fileName} fail={()=>setPreviewFailed(true)}/>;
   return (
     <div className="kw-media">
       {open && <AttachmentViewer key={url} url={url} download={downloadUrl} ext={ext} name={fileName} onClose={()=>setOpen(false)}/>}

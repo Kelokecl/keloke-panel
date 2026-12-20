@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
@@ -31,6 +32,11 @@ function BrowserMessageAlerts() {
     } catch { setDownloadStatus('No pude iniciar la descarga. Vuelve a intentarlo.'); }
   }
   const [notice, setNotice] = useState(null);
+  useEffect(()=>{
+    if(!notice)return;
+    const timeout=setTimeout(()=>setNotice(null),5000);
+    return ()=>clearTimeout(timeout);
+  },[notice]);
   const seen = useRef(new Set());
   useEffect(() => {
     if (!user || user.role !== 'admin') return;
@@ -130,6 +136,6 @@ function BrowserMessageAlerts() {
     {!push.supported && <span>Para avisos fuera de la app, usa Chrome en Android.</span>}
     {push.state === 'denied' && <span role="status">Permite las notificaciones de Keloke en Chrome.</span>}
     {push.state === 'failed' && <span role="alert">No se pudieron activar. Intenta desde Chrome en Android.</span>}
-    {notice && <div role="status" className="w-full flex justify-between rounded bg-green-50 p-3"><Link className="font-semibold text-green-900" to={notice.target}>{notice.title} · Abrir</Link><button aria-label="Cerrar aviso" onClick={() => setNotice(null)}>×</button></div>}
+    {notice && createPortal(<div role="status" className="kw-toast fixed z-50 top-2 left-4 bg-emerald-950 text-white rounded-xl p-3"><Link onClick={()=>setNotice(null)} to={notice.target}>{notice.title} · Abrir</Link><button aria-label="Cerrar aviso" onClick={() => setNotice(null)}>×</button></div>,document.body)}
   </div>;
 }

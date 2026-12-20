@@ -1,12 +1,20 @@
 import { useState, useEffect } from 'react';
-import { Search, Loader, RefreshCw } from 'lucide-react';
+import { Search, Loader, RefreshCw, Archive, Star, Bot, Settings, MessageCircle, Clock3, EllipsisVertical, ArchiveRestore, X, SquarePen } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import WhatsAppConversationItem from './WhatsAppConversationItem';
 
 const PAGE_SIZE = 25;
 const REFRESH_MS = 30_000;
 
-export default function WhatsAppConversationsList({ onSelectContact, selectedContact }) {
+export default function WhatsAppConversationsList({ onSelectContact, selectedContact, onAI }) {
+  const [marks,setMarks]=useState(()=>{try{return JSON.parse(localStorage.getItem("kw-marks-v1"))||{}}catch{return {}}});
+  const [menu,setMenu]=useState(null);
+  const [storageError,setStorageError]=useState(false);
+  function mark(id,field){
+    const next={...marks,[id]:{...marks[id],[field]:!marks[id]?.[field]}};
+    setMarks(next);setMenu(null);
+    try{localStorage.setItem('kw-marks-v1',JSON.stringify(next))}catch{setStorageError(true)}
+  }
   const [contacts, setContacts] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [query, setQuery] = useState('');
@@ -42,13 +50,26 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
       controller = new AbortController();
       const deadline = setTimeout(() => controller.abort(), 12_000);
       try {
-        const { data, error } = await supabase.rpc(filter === 'all' ? 'keloke_whatsapp_inbox_page' : 'keloke_whatsapp_triage_page', {
-          ...(filter === 'all' ? {} : { p_filter: filter }), p_search: query, p_offset: page * PAGE_SIZE, p_limit: PAGE_SIZE + 1,
-        }).abortSignal(controller.signal);
-        if (error) throw error;
-        if (disposed) return;
-        setContacts(data.slice(0, PAGE_SIZE));
-        setHasNext(data.length > PAGE_SIZE);
+        const triage=['unread','pending'].includes(filter);
+        const rows=[];
+        let offset=0,more=true;
+        // Scan further only when a local filter hides part of the requested page.
+        while(more && rows.length<=(page+1)*PAGE_SIZE){
+          const {data,error}=await supabase.rpc(triage?'keloke_whatsapp_triage_page':'keloke_whatsapp_inbox_page',{
+            ...(triage?{p_filter:filter}:{}),p_search:query,p_offset:offset,p_limit:PAGE_SIZE+1
+          }).abortSignal(controller.signal);
+          if(disposed)return;
+          if(error)throw error;
+          more=data.length>PAGE_SIZE;
+          offset+=PAGE_SIZE;
+          for(const row of data.slice(0,PAGE_SIZE)){
+            const flag=marks[row.contact.id]||{};
+            if(filter==='favorites'?!flag.star:filter==='archive'?!flag.archive:filter==='all'&&!query&&flag.archive&&!Number(row.unread_count))continue;
+            rows.push(row);
+          }
+        }
+        setContacts(rows.slice(0,(page+1)*PAGE_SIZE));
+        setHasNext(rows.length>(page+1)*PAGE_SIZE||more);
         setLoadError(false);
       } catch {
         if (!disposed) setLoadError(true);
@@ -70,7 +91,7 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
       debounceTimer = setTimeout(load, 150);
     }
 
-    setIsLoading(true);
+    setIsLoading(page===0);
     setLoadError(false);
     load();
     const interval = setInterval(load, REFRESH_MS);
@@ -86,36 +107,25 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
       document.removeEventListener('visibilitychange', queueRefresh);
       void supabase.removeChannel(channel);
     };
-  }, [page, query, retry, filter]);
+  }, [page, query, retry, filter, marks]);
 
+  const choose=value=>{setFilter(value);setPage(0);setMenu(null)};
+  const settings=()=>window.dispatchEvent(new Event('kw-settings'));
+  const archived=Object.values(marks).filter(m=>m.archive).length;
   return (
-    <div className="flex flex-col h-full bg-white border-r">
-      {/* Buscador */}
-      <div className="p-4 border-b">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar conversación..."
-            className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-          />
-        </div>
+    <section className="kw-list">
+      <header><h1>Keloke <span>Atención</span></h1>
+        <button title="Actualizar bandeja" onClick={()=>setRetry(x=>x+1)}><RefreshCw size={19}/></button>
+        <button title="Más opciones" onClick={settings}><EllipsisVertical/></button>
+      </header>
+      <label className="kw-find"><Search size={21}/><input type="search" placeholder="Buscar por nombre o teléfono" aria-label="Buscar chats" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)}/></label>
+      <div className="kw-chips" aria-label="Filtros de conversaciones">
+        {[['all','Todos'],['unread','No leídos'],['favorites','Favoritos'],['pending','Por atender']].map(([value,label])=>(
+          <button key={value} aria-pressed={filter===value} onClick={()=>choose(value)}>{label}</button>))}
       </div>
-
-      <div className="flex flex-wrap gap-1 border-b px-2 py-2" aria-label="Filtros de conversaciones">
-        {[['all','Todos'],['unread','No leídos'],['pending','Por atender']].map(([value,label]) => (
-          <button key={value} type="button" aria-pressed={filter === value}
-            className={`rounded-full px-2 py-1.5 text-sm ${filter === value ? 'bg-emerald-100 text-emerald-900 font-semibold' : 'bg-gray-100 text-gray-600'}`}
-            onClick={() => { setFilter(value); setPage(0); }}>
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {/* Lista de conversaciones */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="kw-rows" key={filter+query}>
+        <button className="kw-archive" aria-pressed={filter==='archive'} onClick={()=>choose(filter==='archive'?'all':'archive')}><Archive size={18}/>Archivados {archived>0&&<small>{archived}</small>}{filter==='archive'&&<X size={16}/>}</button>
+        {storageError&&<p role="alert">No se pudo guardar en este dispositivo.</p>}
         {loadError && (
           <div role="alert" className="p-3 text-sm text-amber-900 bg-amber-50">
             No pudimos actualizar la bandeja.
@@ -124,36 +134,40 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
             </button>
           </div>
         )}
-        {isLoading ? (
+        {isLoading && !page ? (
           <div role="status" aria-label="Cargando conversaciones" className="p-6 flex justify-center">
             <Loader className="w-6 h-6 animate-spin text-green-500" />
           </div>
         ) : contacts.length === 0 && !loadError ? (
           <div className="text-center py-12 px-4">
             <p className="text-gray-500">
-              {query ? 'No se encontraron conversaciones' : filter === 'pending' ? 'No hay chats por atender' : filter === 'unread' ? 'No hay chats no leídos' : 'No hay conversaciones activas'}
+              {filter==='favorites'?'Usa ⋮ junto a un chat para añadirlo a favoritos.':filter==='archive'?'No hay chats archivados en este dispositivo.':query ? 'No se encontraron conversaciones' : filter === 'pending' ? 'No hay chats por atender' : filter === 'unread' ? 'No hay chats no leídos' : 'No hay conversaciones activas'}
             </p>
           </div>
         ) : (
           contacts.map(({ contact, last_message, unread_count }) => (
-            <WhatsAppConversationItem
-              key={contact.id}
-              contact={contact}
-              lastMessage={last_message}
-              unreadCount={unread_count}
-              isActive={selectedContact?.phone_number === contact.phone_number}
-              onClick={() => onSelectContact(contact)}
-            />
+            <div key={contact.id} className="kw-row">
+              <WhatsAppConversationItem contact={contact} lastMessage={last_message} unreadCount={unread_count}
+                isActive={selectedContact?.phone_number===contact.phone_number} onClick={()=>onSelectContact(contact)}/>
+              <button title="Opciones de chat" onClick={()=>setMenu(contact)}>{marks[contact.id]?.star?<Star size={15} fill="currentColor"/>:<EllipsisVertical size={17}/>}</button>
+            </div>
           ))
         )}
+        {hasNext&&<button className="kw-more" onClick={()=>setPage(p=>p+1)}>Ver más conversaciones</button>}
       </div>
-      {(page > 0 || hasNext) && (
-        <div className="border-t p-3 flex justify-between text-sm">
-          <button className="disabled:opacity-40" disabled={page === 0 || isLoading} onClick={() => setPage(p => p - 1)}>Anterior</button>
-          <span>Página {page + 1}</span>
-          <button className="disabled:opacity-40" disabled={!hasNext || isLoading} onClick={() => setPage(p => p + 1)}>Siguiente</button>
+      <nav className="kw-tabs">
+        {[[MessageCircle,'Chats',()=>{choose('all');setSearchTerm('')},!['pending','favorites'].includes(filter)],[Clock3,'Pendientes',()=>choose('pending'),filter==='pending'],[Star,'Favoritos',()=>choose('favorites'),filter==='favorites'],[Bot,'Asistente',onAI,false],[Settings,'Ajustes',settings,false]].map(([Icon,label,action,selected])=>
+          <button key={label} onClick={action} aria-pressed={selected}><i><Icon size={21}/></i>{label}</button>)}
+      </nav>
+      {menu&&<div className="kw-mask" onClick={()=>setMenu(null)} onKeyDown={e=>{if(e.key==='Escape')setMenu(null)}}>
+        <div role="dialog" aria-label="Opciones de conversación" onClick={e=>e.stopPropagation()}>
+          <strong>{menu.contact_name||menu.phone_number}</strong>
+          <button autoFocus onClick={()=>mark(menu.id,'star')}><Star size={19}/>{marks[menu.id]?.star?'Quitar de favoritos':'Añadir a favoritos'}</button>
+          <button onClick={()=>mark(menu.id,'archive')}><ArchiveRestore size={19}/>{marks[menu.id]?.archive?'Desarchivar':'Archivar'}</button>
+          <small>Solo en este dispositivo. Los chats con mensajes sin leer siguen visibles.</small>
+          <button onClick={()=>setMenu(null)}>Cerrar</button>
         </div>
-      )}
-    </div>
+      </div>}
+    </section>
   );
 }

@@ -60,3 +60,110 @@
 .kw-chat>:first-child .w-10{width:32px;height:32px}
 .kw-chat .shrink-0.bg-emerald-50 button{flex-shrink:0}
 }
+/* Keloke · Atención */
+.keloke-whatsapp-shell,.whatsapp-workspace,.kw-settings,.kw-return{
+ --ink:#0c1013;--panel:#20282c;--muted:#a1adb3;--wa:#28d478;background:var(--ink);color:#f4f7f8
+}
+.whatsapp-workspace{font-family:Roboto,system-ui,sans-serif}
+.kw-list-wrap{border-right:1px solid #20282c}
+.kw-list{display:flex;flex-direction:column;height:100%;position:relative;color-scheme:dark}
+.kw-list header,.kw-settings header,.kw-archive,.kw-find,.kw-chips,.kw-tabs,.kw-row,.kw-voice,.kw-track small{display:flex;align-items:center}
+.kw-list header{padding:max(7px,env(safe-area-inset-top)) 8px 7px 18px}
+.kw-list h1{flex:1;font-size:24px;font-weight:650;letter-spacing:-1px}
+.kw-list h1 span{font-size:13px;color:var(--wa);letter-spacing:0;font-weight:500;margin-left:2px}
+.kw-list header button,.kw-settings header button{display:grid;place-items:center;width:40px;height:42px}
+.kw-find{margin:0 13px;background:var(--panel);padding:11px 17px;gap:13px;border-radius:30px;color:var(--muted)}
+.kw-find input{flex:1;min-width:0;background:transparent;color:white;outline:none;font-size:16px}
+.kw-chips{padding:15px 13px 8px;gap:6px;overflow:auto;scrollbar-width:none;flex-shrink:0}
+.kw-chips button{color:var(--muted);border:1px solid #30383c;white-space:nowrap;font-size:13px;font-weight:550;border-radius:20px;padding:6px 11px}
+.kw-chips button[aria-pressed=true],.kw-tabs button[aria-pressed=true] i{background:#103b30;color:#c6f9d7;border-color:#235342}
+.kw-archive{gap:24px;padding:14px 30px;width:100%;font-weight:500;color:#abb6ba}
+.kw-archive[aria-pressed=true],.kw-archive small,.kw-more{color:var(--wa)}
+.kw-rows{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#415156 transparent;overscroll-behavior:contain}
+.kw-row>button:first-child{min-width:0;flex:1;padding:14px 0 14px 14px;gap:13px;border:0;background:none}
+.kw-row>button:last-child{padding:17px 6px;color:var(--muted)}
+.kw-row>button:last-child:has(svg[fill=currentColor]){color:#f8c959}
+.kw-row:is(:hover,:has(.bg-green-50)),.kw-mask button:hover{background:#172126}
+.kw-row h4,.kw-chat h3{font-size:16px;color:#f7f8fa;font-weight:550}
+.kw-row .kw-person{color:#e6fff5;font-size:17px}
+.kw-row .text-gray-500,.kw-row p,.kw-list .text-gray-500,.kw-chat :is(.text-gray-500,.text-gray-600),.kw-empty,.kw-empty h2{color:var(--muted)}
+.kw-row p{font-size:15px}
+.kw-row .bg-green-500{background:var(--wa);color:#032319;font-weight:700}
+.kw-row .bg-amber-100{color:#facf88;background:#492f16}
+.kw-more,.kw-return{display:block;padding:15px;margin:auto}
+.kw-tabs{background:#101619;padding:8px 2px max(9px,env(safe-area-inset-bottom));border-top:1px solid #ffffff0a}
+.kw-tabs button{flex:1;font-size:11px;line-height:19px;font-weight:550}
+.kw-tabs i{display:grid;place-items:center;height:30px;width:min(90%,58px);margin:0 auto 2px;border-radius:20px}
+.kw-mask{position:absolute;inset:0;z-index:12;background:#0009;display:grid;align-items:end}
+.kw-mask>div,.kw-settings[open]{background:var(--panel);border:0;padding:20px;border-radius:20px;color:#f1f6f6}
+.kw-mask button{display:flex;align-items:center;gap:15px;width:100%;padding:14px 0}
+.kw-mask small{color:var(--muted)}
+.kw-settings[open]{width:min(92vw,430px);margin:auto;max-height:85dvh;overflow:auto}
+.kw-settings::backdrop{background:#000b}
+.kw-settings header{justify-content:space-between;font-size:20px}
+.kw-settings .message-alert-bar{background:transparent;display:flex;flex-direction:column;align-items:start;padding:14px 0;color:#cedbd9;gap:10px;border:0;font-size:14px}
+.kw-settings button,.kw-settings a,.kw-settings .message-alert-bar button{color:#64ebaf;padding:7px 0}
+.kw-settings>div>a{display:block;margin-top:15px}
+.kw-chat,.kw-home{background:#0b1013}
+.kw-chat>:first-child{background:var(--ink);border:0;padding-top:max(9px,env(safe-area-inset-top))}
+.kw-chat>:first-child .bg-green-500{background:#254b44;font-size:14px;font-weight:600;flex-shrink:0}
+.kw-chat .text-green-600{color:#6be1ac}
+.kw-chat>.bg-emerald-50{background:#131e20;color:#adcbc6;padding:4px 13px}
+.kw-chat>.bg-emerald-50 button{color:#73e9b5;border-color:#2c5247}
+.kw-chat .kw-bubble{background:#20292d;position:relative;color:#f5f6f7;padding:7px 10px 4px;border-radius:2px 14px 14px 14px;box-shadow:0 1px 2px #0002}
+.kw-chat .justify-end>.kw-bubble{background:#124c3b;border-radius:14px 2px 14px 14px}
+.kw-bubble:before{position:absolute;content:"";top:0;left:-6px;border-top:10px solid #20292d;border-left:8px solid transparent}
+.justify-end>.kw-bubble:before{left:auto;right:-6px;border:0;border-top:10px solid #124c3b;border-right:8px solid transparent}
+.kw-bubble p{font-size:16px;line-height:1.36}
+.kw-bubble .kw-action{padding:3px;color:#b5c4c4}
+.kw-bubble .text-gray-500{color:#b3c6c5}
+.kw-bubble .text-red-700{color:#ffb6ae}
+.kw-chat .kw-date,.kw-chat .kw-down,.kw-chat .rounded-full.bg-white{background:#192125;color:#bdc6cb;border-radius:9px}
+.kw-chat .kw-doc,.kw-chat .kw-quote{background:#05101347;color:#e0ebea}
+.kw-chat .kw-search,.kw-chat .kw-tools,.kw-compose textarea,.kw-compose .kw-chip{background:var(--panel);color:#f1f7f6}
+.kw-search input{background:#111a1e}
+.kw-chat .kw-shortcut{border-color:#ffffff12}
+.kw-chat .kw-shortcut span,.kw-chat .kw-btn,.kw-chat .kw-compose>button{color:#becacb}
+.kw-compose .kw-chip[aria-pressed=true]{background:#175441;color:#fff}
+.kw-chat>.border-t{background:#0b1013;border:0}
+.kw-compose{padding-right:51px;min-height:46px;gap:0}
+.kw-compose:before{content:"";position:absolute;inset:0 51px 0 0;background:var(--panel);border-radius:27px}
+.kw-compose>*{position:relative}
+.kw-compose>.kw-tools{position:absolute}
+.kw-compose textarea{order:1;padding:11px 2px;background:transparent;box-shadow:none}
+.kw-compose>button[title="Adjuntar archivo"],.kw-compose>button[title="Respuestas rápidas"]{order:2;width:34px}
+.kw-compose>button[title="Adjuntar archivo"]{margin-right:4px}
+.kw-chat .kw-compose>button:is([title="Grabar audio"],[title="Enviar mensaje"]){background:#25d366;color:#071612;width:46px;height:46px;position:absolute;right:0;bottom:0}
+.kw-compose:has(>div:is(.bg-red-50,.bg-green-50)){padding:0;justify-content:center}
+.kw-compose:has(>div:is(.bg-red-50,.bg-green-50))>:is(textarea,button){display:none}
+.kw-chat button:hover{background-color:#ffffff0c}
+.kw-voice{gap:8px;min-width:0;width:min(66vw,290px);max-width:100%;color:#c4d4d4;padding:5px 0}
+.kw-voice audio{display:none}
+.kw-voice button{font-size:13px;font-weight:600;padding:5px}
+.kw-track{flex:1;min-width:0}
+.kw-track>div{position:relative;display:flex;align-items:center;gap:2px;height:30px}
+.kw-track b{flex:1;border-radius:3px}
+.kw-track input{position:absolute;inset:0;width:100%;accent-color:#51c2eb}
+.kw-track b~input{opacity:.22}
+.kw-track small{gap:4px;font-size:11px}
+.kw-chat .bg-amber-100{color:#603900}
+@media(max-width:380px){.kw-chips{gap:4px;padding-inline:8px}.kw-chips button{padding:5px 8px;font-size:12px}.kw-tabs button{font-size:10px}}
+.kw-compose>.absolute{position:absolute;color:#132b25}
+.kw-compose>.absolute>.flex{display:grid;grid-template-columns:70px 1fr;gap:8px}
+.kw-compose>.absolute>.flex>:last-child{grid-column:1/-1;justify-content:flex-end}
+.kw-compose>.absolute .w-24{width:68px;height:68px}
+.kw-toast{position:fixed;z-index:55;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:space-between;gap:12px;width:min(94vw,360px);border:1px solid #365149;background:#182e29;color:#d7ffed;border-radius:16px;padding:10px 15px;box-shadow:0 5px 24px #0005;font-size:14px}
+.kw-toast button{font-size:22px;width:32px}
+.kw-chat h3{letter-spacing:0;font-size:17px;font-weight:600}
+.kw-chat>:first-child>.w-10{margin-right:6px}
+.kw-compose .kw-camera{order:3;margin-right:7px}
+.kw-compose>button[title="Adjuntar archivo"]{margin:0}
+.kw-compose:has(>.absolute)>button,.kw-compose:has(>.absolute)>textarea,.kw-compose:has(>.absolute):before{visibility:hidden}
+.kw-compose:has(>.absolute)>.absolute{bottom:0}
+.kw-chat .kw-compose:has(>.absolute){min-height:130px}
+.kw-compose .kw-tools{bottom:calc(100% + 10px)}
+.kw-chat .kw-compose>.bg-green-50 .text-green-600{color:#00664a}
+.kw-chat .kw-compose>.absolute .text-gray-500{color:#56636c}
+.kw-row h4{font-weight:600;font-size:17px;letter-spacing:0}
+.kw-chat .kw-voice{width:min(68vw,290px)}
+@media(max-width:360px){.kw-compose>button,.kw-chat .kw-btn{min-width:29px;width:30px}.kw-compose textarea{font-size:16px}.kw-compose .kw-camera{margin-right:4px}}

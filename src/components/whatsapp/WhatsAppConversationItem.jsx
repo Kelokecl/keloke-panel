@@ -43,7 +43,7 @@ export default function WhatsAppConversationItem({
           </span>
         );
       default:
-        return lastMessage.message?.substring(0, 40) + (lastMessage.message?.length > 40 ? '...' : '');
+        return lastMessage.message||lastMessage.message_content||'Mensaje';
     }
   }
 
@@ -51,7 +51,7 @@ export default function WhatsAppConversationItem({
     if (!timestamp) return '';
     const date = new Date(timestamp);
     const now = new Date();
-    const diffDays = Math.floor((now - date) / (1000 * 60 * 60 * 24));
+    const diffDays = Math.round((new Date(now).setHours(0,0,0,0)-new Date(date).setHours(0,0,0,0))/86400000);
 
     if (diffDays === 0) {
       return date.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
@@ -67,12 +67,12 @@ export default function WhatsAppConversationItem({
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-start gap-3 p-4 hover:bg-gray-50 transition-colors text-left ${
+      className={`w-full flex items-center gap-3 p-4 hover:bg-gray-50 transition-colors text-left ${
         isActive ? 'bg-green-50 border-l-4 border-green-500' : ''
       }`}
     >
       {/* Avatar */}
-      <div className="flex-shrink-0 w-12 h-12 rounded-full kw-person flex items-center justify-center text-white font-semibold">
+      <div style={{backgroundColor:["#164940","#343c60","#533649","#4b4226","#25455a"][Number(String(contact.phone_number).slice(-2))%5]}} className="flex-shrink-0 w-12 h-12 rounded-full kw-person flex items-center justify-center text-white font-semibold">
         {contact.profile_picture_url ? (
           <img 
             src={contact.profile_picture_url} 

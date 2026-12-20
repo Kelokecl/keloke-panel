@@ -1,6 +1,6 @@
 import AttachmentViewer,{canPreview,formatOf} from './AttachmentViewer';
 import { useEffect, useState, useRef } from 'react';
-import { Paperclip, X, Send, Loader, File, Image, Video } from 'lucide-react';
+import { Camera, Paperclip, X, Send, Loader, File, Image, Video } from 'lucide-react';
 
 const MAX_FILE_BYTES = 16 * 1024 * 1024; // 16MB
 
@@ -10,6 +10,7 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
   const [preview, setPreview] = useState(null);
   const [caption, setCaption] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const camera=useRef(null);
   const fileInputRef = useRef(null);
 
   // Limpieza de ObjectURL (video) para evitar leaks
@@ -125,7 +126,7 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
           {/* Botones */}
           <div className="flex gap-2">
             <button
-              onClick={cancelSelection}
+              aria-label="Cancelar adjunto" onClick={cancelSelection}
               className="p-2 text-gray-500 hover:bg-gray-100 rounded-full"
               disabled={isSending}
             >
@@ -154,6 +155,8 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
         onChange={handleFileSelect}
         className="hidden"
       />
+      <input className="hidden" ref={camera} type="file" accept="image/jpeg,image/png" capture="environment" onChange={handleFileSelect}/>
+      <button className="kw-camera" title="Tomar foto" disabled={disabled} onClick={()=>camera.current?.click()}><Camera size={20}/></button>
       <button
         onClick={() => fileInputRef.current?.click()}
         disabled={disabled}

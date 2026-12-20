@@ -11,6 +11,7 @@ import WhatsAppAIConfig from './whatsapp/WhatsAppAIConfig';
 export default function WhatsAppModule() {
   const [query, setQuery] = useSearchParams();
   const requestedId = query.get('m');
+  const [connectionError,setConnectionError]=useState(false);
   const [connection, setConnection] = useState(null);
   const [selectedContact, setSelectedContact] = useState(null);
   const [showClientModal, setShowClientModal] = useState(false);
@@ -41,7 +42,7 @@ export default function WhatsAppModule() {
 
   async function loadConnection() {
     try {
-      setIsLoading(true);
+      setIsLoading(true);setConnectionError(false);
       const { data, error } = await supabase
         .from('social_connections')
         .select('id,platform,is_active,phone_number_id,waba_id,updated_at')
@@ -52,7 +53,7 @@ export default function WhatsAppModule() {
       if (error) throw error;
       setConnection(data);
     } catch (err) {
-      console.error('Error loading connection:', err);
+      setConnectionError(true);
     } finally {
       setIsLoading(false);
     }
@@ -94,6 +95,7 @@ export default function WhatsAppModule() {
     );
   }
 
+  if(connectionError)return <button className="kw-return w-full h-full" onClick={loadConnection}>No se pudo consultar la conexión. Toca para reintentar.</button>;
   if (!connection) {
     return (
       <div className="max-w-4xl mx-auto p-6">
@@ -109,64 +111,17 @@ export default function WhatsAppModule() {
   }
 
   return (
-    <div className="whatsapp-workspace flex flex-col bg-gray-100">
-      {/* HEADER VERDE:
-          - Desktop: siempre visible
-          - Móvil: se oculta cuando entras a un chat (selectedContact) */}
-      <div className={`${isMobileChatOpen ? 'hidden md:flex' : 'flex'} kw-brand bg-green-600 text-white px-4 md:px-6 py-4 items-center justify-between shadow-md`}>
-        <div className="flex items-center gap-3 min-w-0">
-          <MessageCircle className="w-8 h-8 shrink-0" />
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold truncate">Keloke Atención</h1>
-            <p className="text-sm text-green-100 truncate">{connection.phone_number_id ? 'Atención y ventas' : 'Conexión guardada'}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {aiConfig?.is_enabled && (
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-purple-500 rounded-lg">
-              <Bot className="w-4 h-4" />
-              <span className="text-xs font-medium">IA Activa</span>
-            </div>
-          )}
-
-          <div className="flex bg-green-700 rounded-lg p-1">
-            <button
-              onClick={() => {
-                setCurrentView('chat');
-              }}
-              className={`px-3 md:px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                currentView === 'chat' ? 'bg-white text-green-600' : 'text-white hover:bg-green-600'
-              }`}
-            >
-              <MessageCircle className="w-4 h-4 inline-block mr-2" />
-              Chat
-            </button>
-
-            <button
-              onClick={() => {
-                setCurrentView('ai-config');
-                setSelectedContact(null); // evitar “quedarse pegado” en chat al cambiar a IA
-              }}
-              className={`px-3 md:px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                currentView === 'ai-config' ? 'bg-white text-purple-600' : 'text-white hover:bg-green-600'
-              }`}
-            >
-              <Bot className="w-4 h-4 inline-block mr-2" />
-              IA
-            </button>
-          </div>
-        </div>
-      </div>
-
+    <div className="whatsapp-workspace flex flex-col">
+      {!isChatView&&<button className="kw-return" onClick={()=>setCurrentView('chat')}>← Volver a chats</button>}
       {/* CONTENIDO */}
       {isChatView ? (
         <div className="flex-1 flex overflow-hidden relative">
           {/* LISTA:
               - Desktop: siempre visible
               - Móvil: se oculta si hay chat seleccionado */}
-          <div className={`w-full md:w-96 border-r bg-white ${selectedContact ? 'hidden md:block' : 'block'}`}>
+          <div className={`kw-list-wrap w-full md:w-96 shrink-0 ${selectedContact ? 'hidden md:block' : 'block'}`}>
             <WhatsAppConversationsList
+              onAI={()=>{setCurrentView('ai-config');setSelectedContact(null)}}
               onSelectContact={(c) => setSelectedContact(c)}
               selectedContact={selectedContact}
             />
@@ -175,7 +130,7 @@ export default function WhatsAppModule() {
           {/* CHAT:
               - Desktop: siempre visible (derecha)
               - Móvil: visible solo si hay seleccionado */}
-          <div className={`flex-1 min-w-0 bg-white ${selectedContact ? 'block' : 'hidden md:block'} relative`}>
+          <div className={`flex-1 min-w-0 ${selectedContact ? 'block' : 'hidden md:block'} relative`}>
             <WhatsAppChatView
               key={selectedContact?.phone_number || 'empty'}
               contact={selectedContact}
@@ -186,7 +141,7 @@ export default function WhatsAppModule() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto bg-white text-gray-900">
           <WhatsAppAIConfig onConfigUpdate={loadAIConfig} />
         </div>
       )}

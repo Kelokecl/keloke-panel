@@ -35,7 +35,7 @@ export function AuthProvider({ children }) {
 
   // Guards anti-race
   const mountedRef = useRef(false);
-  const inFlightRef = useRef(false);
+  const [attempt, retry] = useState(0);
   const signingOutRef = useRef(false);
 
   // ✅ Lee SOLO columnas existentes en public.users
@@ -90,90 +90,51 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // ✅ sesión inicial (solo una vez)
+  // Only mount private routes after the current session and active profile agree.
   useEffect(() => {
-    mountedRef.current = true;
-
-    let timeoutId;
-
-    async function checkInitialSession() {
-      // evita dobles ejecuciones si React re-monta en dev o hay race
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
-
-      try {
-        // si el init tarda demasiado, liberamos loading sí o sí
-        timeoutId = setTimeout(() => {
-          if (mountedRef.current && !initialized) {
-            console.warn("⚠️ [TIMEOUT] init session check -> forcing loading=false");
-            setLoading(false);
-            setInitialized(true);
-          }
-        }, 7000);
-
-        const getSessionPromise = supabase.auth.getSession();
-        const { data, error } = await withTimeout(getSessionPromise, 7000, "supabase.auth.getSession");
-        clearTimeout(timeoutId);
-
-        if (!mountedRef.current) return;
-
-        if (error) {
-          console.error("❌ [INIT] getSession error:", error);
-          setUser(null);
-          setLoading(false);
-          setInitialized(true);
-          return;
-        }
-
-        const session = data?.session;
-        const email = session?.user?.email || null;
-
-        if (!email) {
-          setUser(null);
-          setLoading(false);
-          setInitialized(true);
-          return;
-        }
-
-        const profile = await fetchUserData(email);
-
-        if (!mountedRef.current) return;
-
-        if (!profile) {
-          // si no existe/inactivo -> cerrar sesión (sin colgar)
-          await safeSignOut();
-          setUser(null);
-        } else {
+    mountedRef.current=true;
+    let active=true, timer;
+    const wait=ms=>new Promise(resolve=>{timer=setTimeout(resolve,ms)});
+    async function boot(){
+      setProfileError(null);
+      setLoading(true);
+      for(let n=0;n<3 && active;n++){
+        try{
+          const {data,error}=await withTimeout(supabase.auth.getSession(),12000,"session");
+          if(!active)return;
+          if(error)throw error;
+          const account=data?.session?.user;
+          if(!account?.email){setUser(null);break}
+          const profile=await fetchUserData(account.email);
+          if(!active)return;
+          const current=await withTimeout(supabase.auth.getSession(),12000,"session confirmation");
+          if(!active)return;
+          if(current.error || current.data?.session?.user?.id!==account.id)throw new Error("Session changed");
+          if(!profile){await safeSignOut();break}
           setUser(profile);
+          break;
+        }catch(error){
+          if(!active)return;
+          if(n<2){await wait(n===0?450:1450);continue}
+          console.warn("Profile startup",error?.code||error?.name);
+          setProfileError(navigator.onLine===false?"Sin conexión. Volveremos a intentar cuando recuperes la señal.":"No pudimos verificar tu cuenta. Volveremos a intentarlo automáticamente.");
         }
-
-        setLoading(false);
-        setInitialized(true);
-      } catch (err) {
-        console.error("❌ [INIT] Exception:", err);
-        if (!mountedRef.current) return;
-
-        // A network failure is not a revoked account. Keep the session so other
-        // tabs and unsaved creative work are not signed out globally.
-        setProfileError("No pudimos comprobar tu perfil. Tu sesión sigue guardada; vuelve a intentar.");
-        setUser(null);
-        setLoading(false);
-        setInitialized(true);
-      } finally {
-        inFlightRef.current = false;
-        if (timeoutId) clearTimeout(timeoutId);
       }
+      if(active){setLoading(false);setInitialized(true)}
     }
+    void boot();
+    return ()=>{active=false;mountedRef.current=false;clearTimeout(timer)};
+  },[attempt,fetchUserData,safeSignOut]);
 
-    checkInitialSession();
-
-    return () => {
-      mountedRef.current = false;
-      if (timeoutId) clearTimeout(timeoutId);
-    };
-    // OJO: intencionalmente NO depende de `initialized`
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchUserData, safeSignOut]);
+  const reconnect=useCallback(()=>{setInitialized(false);setProfileError(null);setLoading(true);retry(x=>x+1)},[]);
+  useEffect(()=>{
+    if(!profileError||user||loading)return;
+    const wake=()=>{if(!document.hidden&&navigator.onLine!==false)reconnect()};
+    const timer=setInterval(wake,30000);
+    window.addEventListener('online',wake);
+    document.addEventListener('visibilitychange',wake);
+    return ()=>{clearInterval(timer);window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake)};
+  },[profileError,user,loading,reconnect]);
 
   // ✅ listener auth (después de init)
   useEffect(() => {
@@ -181,7 +142,7 @@ export function AuthProvider({ children }) {
 
     return subscribeProfileAuth(supabase.auth, {
       fetchProfile: fetchUserData,
-      setProfile: setUser,
+      setProfile: profile=>{setProfileError(null);setUser(profile)},
       signOut: safeSignOut,
       onError: (err) => console.error("[AUTH LISTENER]", err),
     });
@@ -240,7 +201,8 @@ export function AuthProvider({ children }) {
 
   const value = useMemo(() => ({ user, loading, signIn, signOut }), [user, loading]);
 
-  if (profileError && !user && !loading) return <main role="alert" className="min-h-screen flex flex-col items-center justify-center gap-5 p-8 bg-slate-50"><h1 className="text-xl font-semibold">No pudimos cargar tu espacio</h1><p>{profileError}</p><button className="rounded-xl bg-slate-900 text-white px-6 py-3" onClick={() => window.location.reload()}>Reintentar conexión</button></main>;
+  if (profileError && !user && !loading) return <main role="alert" className="min-h-screen flex flex-col items-center justify-center gap-5 p-8 bg-[#0b1014] text-white"><h1 className="text-xl font-semibold">Reconectando con Keloke</h1><p>{profileError}</p><button className="rounded-xl bg-emerald-700 text-white px-6 py-3" onClick={reconnect}>Reintentar conexión</button></main>;
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
+

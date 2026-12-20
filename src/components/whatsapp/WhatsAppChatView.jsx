@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import ChatTools from "./ChatTools";
-import { Search, X, Reply, ChevronDown, Copy, MessageCircle, Send, User, Info, Loader, CheckCheck, Check, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Phone, Search, X, Reply, ChevronDown, Copy, MessageCircle, Send, User, Info, Loader, CheckCheck, Check, RefreshCw, ArrowLeft } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import WhatsAppMediaMessage from './WhatsAppMediaMessage';
 import WhatsAppVoiceRecorder from './WhatsAppVoiceRecorder';
@@ -9,7 +9,10 @@ import WhatsAppFileAttachment from './WhatsAppFileAttachment';
 const FETCH_LIMIT = 60;
 const drafts = new Map();
 const summary = m => (m?.message || m?.media_filename || m?.message_type || '').slice(0,180);
-const day = m => new Date(m.created_at).toLocaleDateString('es-CL',{day:'numeric',month:'short',year:'numeric'});
+const day = m => {
+  const d=new Date(m.created_at);
+  const delta=Math.round((new Date().setHours(0,0,0,0)-new Date(d).setHours(0,0,0,0))/86400000);
+  return delta===0?'Hoy':delta===1?'Ayer':d.toLocaleDateString('es-CL',{day:'numeric',month:'short',year:'numeric'});};
 function mergeRows(before,after){
   const unique=new Map(before.map(m=>[m.id,m]));
   for(const m of after)unique.set(m.id,m);
@@ -311,10 +314,10 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
 
   function getStatusIcon(status) {
     switch (status) {
-      case 'read': return <CheckCheck aria-label="Leído" size={16} color="#007ca8"/>;
-      case 'delivered': return <CheckCheck aria-label="Entregado" size={16} color="#536661"/>;
+      case 'read': return <CheckCheck aria-label="Leído" size={16} color="#54c7ed"/>;
+      case 'delivered': return <CheckCheck aria-label="Entregado" size={16} color="#adbfbd"/>;
       case 'failed': return <span className="text-red-700">Falló</span>;
-      case 'sent': return <Check aria-label="Enviado" size={16} color="#536661"/>;
+      case 'sent': return <Check aria-label="Enviado" size={16} color="#adbfbd"/>;
       default:
         return <Check className="w-4 h-4" />;
     }
@@ -322,7 +325,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
 
   if (!contact) {
     return (
-      <div className="flex items-center justify-center h-full bg-gray-50">
+      <div className="kw-home flex items-center justify-center h-full">
         <div className="kw-empty"><MessageCircle size={50}/><h2>Keloke Atención</h2><p>Selecciona una conversación para comenzar</p></div>
       </div>
     );
@@ -336,13 +339,13 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center text-white">
-          <User className="w-6 h-6" />
+          {contact.profile_picture_url?<img className="rounded-full w-full h-full object-cover" src={contact.profile_picture_url} alt=""/>:contact.contact_name?.trim().split(/ +/).slice(0,2).map(x=>x[0]).join('').toUpperCase()||<User size={18}/>}
         </div>
 
         <div className="flex-1 min-w-0">
           <h3 className="font-semibold text-gray-900 truncate">{contact.contact_name || contact.phone_number}</h3>
           <div className="flex items-center gap-2">
-            <p className="text-xs text-gray-500">{contact.phone_number}</p>
+            <p className="hidden lg:block text-xs text-gray-500">{contact.phone_number}</p>
 
             {connection && (
               <span className="flex items-center gap-1 text-xs text-green-600">
@@ -354,10 +357,11 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
           </div>
         </div>
 
+        {/^\+?\d{7,15}$/.test(phone)&&<button title="Abrir marcador del teléfono" className="kw-btn" onClick={()=>{if(window.confirm('¿Abrir el marcador para una llamada telefónica normal al +'+phone.replace(/\D/g,'')+'?'))window.location.href='tel:+'+phone.replace(/\D/g,'')}}><Phone size={19}/></button>}
         <button title="Buscar en el chat" className="kw-btn" onClick={()=>setSearch(search===null?'':null)}><Search size={18}/></button>
         <button
           onClick={() => loadMessages({ reason: 'manual', showSpinner: false })}
-          className="p-2 hover:bg-gray-100 rounded-full"
+          className="hidden md:block p-2 hover:bg-gray-100 rounded-full"
           title="Refrescar"
         >
           <RefreshCw className={isRefreshing?"w-5 h-5 animate-spin":"w-5 h-5 text-gray-600"} />
@@ -467,7 +471,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
                 sendMessage();
               }
             }}
-            placeholder="Escribe un mensaje..."
+            placeholder="Mensaje"
             rows={1}
             className="min-w-0 flex-1 px-4 py-2 border rounded-full resize-none focus:outline-none focus:ring-2 focus:ring-green-500"
           />
