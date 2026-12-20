@@ -1,3 +1,4 @@
+import KelokeVideo from './KelokeVideo';
 import ResumeChat from './ResumeChat';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import ChatTools from "./ChatTools";
@@ -234,6 +235,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
     if (!messageText.trim() || !contact?.phone_number || isSending || sendLock.current) return;
     if(closed){toggleResume(true);return}
     const messageToSend = messageText.trim();
+    if(messageToSend.includes('/sala.html#h.')){setSendNotice('Este enlace es solo para el anfitrión. Añade la invitación desde el botón de video.');return;}
     sendLock.current = true;
     setIsSending(true);
     setSendNotice('');
@@ -382,6 +384,11 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
         </button>
 
         {/^\+?\d{7,15}$/.test(phone)&&<button title="Abrir marcador del teléfono" className="kw-btn" onClick={()=>{if(window.confirm('¿Abrir el marcador para una llamada telefónica normal al +'+phone.replace(/\D/g,'')+'?'))window.location.href='tel:+'+phone.replace(/\D/g,'')}}><Phone size={19}/></button>}
+        {phone&&<KelokeVideo key={phone} phone={phone} closed={closed} add={invitation=>{
+          const next=messageText.trim()?messageText.trim()+'\n\n'+invitation:invitation;
+          if(next.length>4096||messageText.includes(invitation))return false;
+          setMessageText(next);setReply(null);return true;
+        }}/>}
         <button title="Buscar en el chat" className="kw-btn" onClick={()=>setSearch(search===null?'':null)}><Search size={18}/></button>
         <button
           onClick={() => loadMessages({ reason: 'manual', showSpinner: false })}

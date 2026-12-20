@@ -1,0 +1,103 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';connect-src https://ggqsgkaeopvbsultjgvt.supabase.co;media-src blob:;base-uri 'none';form-action 'none'"><title>Keloke · Videollamada</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#061a1b;color:#f5fffc;font:16px system-ui,sans-serif}main{height:100vh;height:100dvh;display:flex;flex-direction:column;padding:16px max(12px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-bottom));max-width:1220px;margin:auto;gap:14px}header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}strong{letter-spacing:-1px;font-size:24px}strong i{font-style:normal;color:#47e5ad}small{font-size:13px;color:#b0d2cd}section{position:relative;min-height:0;flex:1;overflow:hidden;border-radius:22px;background:radial-gradient(ellipse at 50% 25%,#164941,#0a2829 73%);display:grid;place-items:center}
+video{width:100%;height:100%;position:absolute;object-fit:contain;background:#031010}#self{width:25%;max-width:185px;height:26%;bottom:12px;right:12px;border:1px solid #ffffff5e;border-radius:15px;object-fit:cover;transform:scaleX(-1);pointer-events:none}
+article{text-align:center;z-index:1;max-width:410px;padding:20px}h1{font-size:clamp(24px,4vw,34px);line-height:1.1;margin:0 0 14px}p{color:#d4ebe6;line-height:1.45;margin:0 auto 18px;font-size:15px}button{font:600 15px system-ui;cursor:pointer;background:#43e7af;color:#052a24;padding:14px 18px;border:0;border-radius:30px;min-height:46px}button:disabled{opacity:.52;cursor:wait}footer{justify-content:center;flex-wrap:wrap}footer button,#audio{background:#1a403f;color:white;font-size:14px;padding:12px 16px}#leave{background:#de424e}#audio{margin-top:10px}#info{text-align:center;display:block}#resume{position:absolute;top:14px;z-index:2}[hidden]{display:none!important}
+</style><main><header><strong>keloke<i>.</i></strong><small id="role">Videollamada privada</small></header>
+<section><video id="remote" autoplay playsinline hidden></video><video id="self" muted autoplay playsinline hidden></video><button id="resume" hidden>Reproducir audio</button><article id="card"><h1 id="title">Sala privada</h1><p id="desc">Abre la invitación completa desde el chat de Keloke.</p><button id="go" hidden>Entrar con cámara</button> <button id="audio" hidden>Solo audio</button></article></section>
+<small id="info" aria-live="polite">Sin grabación · Conexión directa entre dos dispositivos</small><footer><button id="mic" hidden>Silenciar</button><button id="cam" hidden>Apagar cámara</button><button id="leave" hidden>Salir</button></footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),host=location.hash.startsWith('#h.'),[mode,room,ticket]=location.hash.slice(1).split('.');
+const device=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+const api='https://ggqsgkaeopvbsultjgvt.supabase.co/rest/v1/rpc/keloke_video_signal', key='sb_publishable_Dd2dOLVYSn-aPpsyIh6WTw_iFfnGbZ-';
+let pc,stream,ended=false,timer,limit,disconnect,ready=false,active=false,hasAnswer=false,busy=false,failures=0;
+function show(title,desc){$('title').textContent=title;$('desc').textContent=desc;$('card').hidden=false}
+function actions(on){$('go').hidden=$('audio').hidden=!on}
+function signal(op,sdp=''){
+ return fetch(api,{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({room,ticket,device,op,sdp}),keepalive:op==='end',signal:op==='end'?undefined:AbortSignal.timeout(12000)}).then(async r=>{if(!r.ok)throw Error('network');return r.json()})
+}
+function finish(note='La videollamada terminó.',notify=true){
+ if(ended)return;ended=true;clearTimeout(timer);clearTimeout(limit);clearTimeout(disconnect);
+ if(notify&&ready)signal('end').catch(()=>{});
+ if(synthetic){clearInterval(paint);ac?.close()}if(pc)pc.close();if(stream)stream.getTracks().forEach(t=>t.stop());
+ for(const id of ['self','remote','resume','go','audio','leave','mic','cam'])$(id).hidden=true;
+ $('remote').srcObject=$('self').srcObject=null;
+ show('Sala cerrada',note);$('info').textContent='Puedes cerrar esta pestaña.';
+}
+function check(r){
+ if(ended)return false;
+ if(!['open','waiting','accepted'].includes(r.state)){finish(r.state==='busy'?'Ya hay otro dispositivo en esta sala.':'El enlace venció o dejó de estar disponible. Solicita una nueva invitación.',false);return false}
+ clearTimeout(limit);limit=setTimeout(()=>finish('Se cumplió el tiempo de la sala.'),Math.max(0,Date.parse(r.expires)-Date.now()));return true
+}
+async function poll(){
+ if(ended||busy)return;
+ let r;try{r=await signal('poll');failures=0}catch{
+ if(++failures>=4)return finish('No se pudo contactar con la sala. Revisa tu conexión.');
+ $('info').textContent='Reconectando…';timer=setTimeout(poll,2400);return}
+ if(!check(r)||busy)return;
+ if(!ready){ready=true;$('leave').hidden=false;$('role').textContent=host?'Anfitrión · Keloke':'Invitado · Keloke'}
+ if(host&&!active){
+ if(r.state==='accepted')return finish('Esta sala ya está en uso.',false);
+ if(r.state==='waiting'){show('Alguien pide entrar','Admite solo si reconoces la solicitud de tu cliente. Tu cámara y micrófono se activarán al aceptar.');$('go').textContent='Admitir con cámara';actions(true)}
+ else show('Esperando al cliente','Comparte solo el enlace de invitado del chat. Mantén abierta esta ventana. El enlace vence en 15 minutos.')
+ } else if(!host&&!active){
+ if(r.state!=='open')return finish('Este enlace ya está en uso.',false);
+ show('Habla con Keloke','Elige cómo entrar. Solo compartirás audio y video tras la admisión. Si el navegador de WhatsApp no permite usar la cámara, abre el enlace en Chrome o Safari.');actions(true)
+ } else if(!host&&r.sdp&&!hasAnswer){
+ hasAnswer=true;try{await pc.setRemoteDescription({type:'answer',sdp:r.sdp})}catch{return finish('No se pudo completar la conexión.')}}
+ if(!ended)timer=setTimeout(poll,hasAnswer?12000:2300)
+}
+function gathered(){
+ return new Promise(resolve=>{if(pc.iceGatheringState==='complete')return resolve();
+ const done=()=>{clearTimeout(t);pc.removeEventListener('icegatheringstatechange',change);resolve()},change=()=>{if(pc.iceGatheringState==='complete')done()},t=setTimeout(done,4500);
+ pc.addEventListener('icegatheringstatechange',change)})
+}
+const synthetic=room?.startsWith('00000000-0000-0000-0000-');
+let ac,paint;
+function sample(video){
+ const m=new MediaStream();ac=new AudioContext();const dest=ac.createMediaStreamDestination(),osc=ac.createOscillator(),gain=ac.createGain();
+ gain.gain.value=0.001;osc.connect(gain).connect(dest);osc.start();m.addTrack(dest.stream.getAudioTracks()[0]);$('remote').muted=true;
+ if(video){const c=document.createElement('canvas');c.width=320;c.height=240;const ctx=c.getContext('2d');
+ paint=setInterval(()=>{ctx.fillStyle=host?'#164f44':'#115270';ctx.fillRect(0,0,320,240);ctx.fillStyle='white';ctx.font='20px sans-serif';ctx.fillText((host?'Keloke':'Cliente')+' · Prueba',15,100);ctx.fillRect(15,120,(Date.now()/10)%280,4)},70);m.addTrack(c.captureStream(12).getVideoTracks()[0])}return m}
+async function enter(video){
+ if(ended||busy||active)return;busy=true;clearTimeout(timer);actions(false);show('Preparando la llamada','Permite el acceso al micrófono'+(video?' y la cámara':'')+'.');
+ try{stream=synthetic?sample(video):await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:video?{facingMode:'user',width:{ideal:960},height:{ideal:540}}:false})}catch{
+ busy=false;show('Revisa los permisos','Permite el micrófono y la cámara en el navegador. También puedes elegir solo audio.');actions(true);return}
+ if(ended){stream.getTracks().forEach(t=>t.stop());return}
+ try{
+ active=true;const r=await signal('poll');if(!check(r))return;
+ if((host&&!r.sdp)||(!host&&r.state!=='open'))return finish('La invitación ya no está disponible.',false);
+ pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+ const other=new MediaStream();$('remote').srcObject=other;
+ pc.ontrack=e=>{other.addTrack(e.track);$('remote').hidden=false;$('remote').play().catch(()=>{$('resume').hidden=false})};
+ pc.onconnectionstatechange=()=>{
+ if(ended)return;
+ if(pc.connectionState==='connected'){if(synthetic)setTimeout(async()=>{if(ended)return;const stats=Array.from((await pc.getStats()).values()).filter(x=>x.type==='inbound-rtp');$('info').textContent='Prueba · '+stats.map(x=>x.kind+' '+x.bytesReceived+' bytes '+(x.framesDecoded||'')).join(' · ')},4000);clearTimeout(disconnect);$('card').hidden=true;$('info').textContent='En línea · Conexión directa';}
+ if(pc.connectionState==='failed')finish('La red no permitió conectar. Prueba otra red y solicita un nuevo enlace.');
+ if(pc.connectionState==='disconnected'){clearTimeout(disconnect);$('info').textContent='Reconectando…';disconnect=setTimeout(()=>finish('Se perdió la conexión.'),15000)}
+ };
+ if(host)await pc.setRemoteDescription({type:'offer',sdp:r.sdp});
+ for(const t of stream.getTracks())pc.addTrack(t,stream);
+ if(!video&&!host)pc.addTransceiver('video',{direction:'recvonly'});
+ if(video){$('self').srcObject=stream;$('self').hidden=false;$('cam').hidden=false}
+ $('mic').hidden=false;show('Conectando…',host?'Estableciendo la conexión con el cliente.':'Esperando que Keloke te admita.');
+ await pc.setLocalDescription(host?await pc.createAnswer():await pc.createOffer());await gathered();
+ if(ended)return;
+ const res=await signal(host?'answer':'offer',pc.localDescription.sdp);
+ if(!check(res))return;
+ hasAnswer=host;busy=false;poll()
+ }catch{finish('No fue posible iniciar la llamada. Prueba con Chrome o Safari y un enlace nuevo.')}
+}
+$('go').onclick=()=>enter(true);$('audio').onclick=()=>enter(false);
+$('resume').onclick=async()=>{await $('remote').play();$('resume').hidden=true};
+$('leave').onclick=()=>finish();
+$('mic').onclick=()=>{let t=stream.getAudioTracks()[0];t.enabled=!t.enabled;$('mic').textContent=t.enabled?'Silenciar':'Activar micrófono'};
+$('cam').onclick=()=>{let t=stream.getVideoTracks()[0];t.enabled=!t.enabled;$('cam').textContent=t.enabled?'Apagar cámara':'Activar cámara'};
+if(window.top===window&&['g','h'].includes(mode)&&/^[a-f0-9-]{36}$/.test(room)&&/^[a-f0-9]{64}$/.test(ticket)){
+ history.replaceState(null,'',location.pathname);
+ addEventListener('pagehide',()=>{if(host||active)finish()});
+ if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)show('Abre el enlace en tu navegador','Usa Chrome o Safari desde la invitación original para permitir cámara y micrófono.');
+ else{show('Verificando invitación…','');poll()}
+}
+</script></html>
