@@ -105,6 +105,7 @@ Deno.serve(async (req) => {
       return fail(503, "connection");
     }
 
+    let firstName="";
     let chosen:{name:string;language:string;text:string;category:string}|undefined;
     if(templateOp){
       if(!/^\d+$/.test(connection.waba_id||""))return fail(503,"connection");
@@ -120,11 +121,12 @@ Deno.serve(async (req) => {
           const parsed=await res.json();
           if(!res.ok||!Array.isArray(parsed.data))return fail(502,"templates_unavailable");
           for(const t of parsed.data){
-            if(t.status!=="APPROVED"||!["UTILITY","MARKETING"].includes(t.category)||t.name==="hello_world")continue;
+            if(t.status!=="APPROVED"||!["UTILITY","MARKETING"].includes(t.category)||["hello_world","keloke_test_message"].includes(t.name))continue;
             const parts=t.components;
             if(!Array.isArray(parts)||parts.length!==1||parts[0].type!=="BODY")continue;
             const text=parts[0].text;
-            if(typeof text!=="string"||!text.trim()||text.includes("{{"))continue;
+            if(typeof text!=="string"||!text.trim())continue;
+            if(text.includes("{{")&&(t.name!=="keloke_demo"||!text.includes("{{1}}")||text.replace("{{1}}","").includes("{{")))continue;
             list.push({name:t.name,language:t.language,text,category:t.category});
           }
           cursor=parsed.paging?.cursors?.after;
@@ -137,6 +139,10 @@ Deno.serve(async (req) => {
       if(op==="list_templates")return json(200,{ok:true,templates:list,marketing});
       chosen=list.find(t=>t.name===input.name&&t.language===input.language&&t.text===input.text&&t.category===input.category);
       if(!chosen||input.confirmed!==true||input.replyTo)return fail(400,"invalid_template");
+      if(chosen.text.includes("{{1}}")){
+        firstName=typeof input.firstName==="string"?input.firstName.trim():"";
+        if(!/^[\p{L}][\p{L}\p{M} '’-]{0,39}$/u.test(firstName))return fail(400,"invalid_template");
+      }
       if(marketing==="withdrawn"||(chosen.category==="MARKETING"&&marketing!=="granted"))return fail(403,"permission");
     }
 
@@ -178,7 +184,7 @@ Deno.serve(async (req) => {
       graphPayload = { messaging_product:"whatsapp", recipient_type:"individual", to, type, [type]:media };
     }
 
-    if(chosen)graphPayload={messaging_product:"whatsapp",recipient_type:"individual",to,type:"template",template:{name:chosen.name,language:{code:chosen.language}}};
+    if(chosen)graphPayload={messaging_product:"whatsapp",recipient_type:"individual",to,type:"template",template:{name:chosen.name,language:{code:chosen.language},...(firstName?{components:[{type:"body",parameters:[{type:"text",text:firstName}]}]}:{})}};
     if(replyTo)graphPayload.context = { message_id:replyTo };
     let graph: Response;
     try {
@@ -210,7 +216,7 @@ Deno.serve(async (req) => {
         if (!archiveError) storedPath = path;
       } catch { /* Meta already accepted the file; do not ask the operator to resend. */ }
     }
-    const content = chosen ? chosen.text : op === "media" ? (caption || "") : body;
+    const content = chosen ? chosen.text.replace("{{1}}",firstName) : op === "media" ? (caption || "") : body;
     const { error: saveError } = await db.from("whatsapp_messages").insert({
       phone_number: contact, to_number: to, contact_name: history.contact_name,
       message: content, message_content: content, direction: "outbound",
