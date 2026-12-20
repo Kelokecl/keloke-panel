@@ -1,11 +1,11 @@
-<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';connect-src https://ggqsgkaeopvbsultjgvt.supabase.co;media-src blob:;base-uri 'none';form-action 'none'"><title>Keloke · Videollamada</title>
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';img-src data:;connect-src wss://ggqsgkaeopvbsultjgvt.supabase.co https://ggqsgkaeopvbsultjgvt.supabase.co;media-src blob:;base-uri 'none';form-action 'none'"><title>Keloke · Videollamada</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#061a1b;color:#f5fffc;font:16px system-ui,sans-serif}main{height:100vh;height:100dvh;display:flex;flex-direction:column;padding:16px max(12px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-bottom));max-width:1220px;margin:auto;gap:14px}header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}strong{letter-spacing:-1px;font-size:24px}strong i{font-style:normal;color:#47e5ad}small{font-size:13px;color:#b0d2cd}section{position:relative;min-height:0;flex:1;overflow:hidden;border-radius:22px;background:radial-gradient(ellipse at 50% 25%,#164941,#0a2829 73%);display:grid;place-items:center}
 video{width:100%;height:100%;position:absolute;object-fit:contain;background:#031010}#self{width:25%;max-width:185px;height:26%;bottom:12px;right:12px;border:1px solid #ffffff5e;border-radius:15px;object-fit:cover;transform:scaleX(-1);pointer-events:none}
 article{text-align:center;z-index:1;max-width:410px;padding:20px}h1{font-size:clamp(24px,4vw,34px);line-height:1.1;margin:0 0 14px}p{color:#d4ebe6;line-height:1.45;margin:0 auto 18px;font-size:15px}button{font:600 15px system-ui;cursor:pointer;background:#43e7af;color:#052a24;padding:14px 18px;border:0;border-radius:30px;min-height:46px}button:disabled{opacity:.52;cursor:wait}footer{justify-content:center;flex-wrap:wrap}footer button,#audio{background:#1a403f;color:white;font-size:14px;padding:12px 16px}#leave{background:#de424e}#audio{margin-top:10px}#info{text-align:center;display:block}#resume{position:absolute;top:14px;z-index:2}[hidden]{display:none!important}
 </style><main><header><strong>keloke<i>.</i></strong><small id="role">Videollamada privada</small></header>
-<section><video id="remote" autoplay playsinline hidden></video><video id="self" muted autoplay playsinline hidden></video><button id="resume" hidden>Reproducir audio</button><article id="card"><h1 id="title">Sala privada</h1><p id="desc">Abre la invitación completa desde el chat de Keloke.</p><button id="go" hidden>Entrar con cámara</button> <button id="audio" hidden>Solo audio</button></article></section>
-<small id="info" aria-live="polite">Sin grabación · Conexión directa entre dos dispositivos</small><footer><button id="mic" hidden>Silenciar</button><button id="cam" hidden>Apagar cámara</button><button id="leave" hidden>Salir</button></footer></main>
+<section><video id="remote" autoplay playsinline hidden></video><img hidden alt="Video remoto" id="screen" style="position:absolute;width:100%;height:100%;object-fit:contain"><span id="avatar" hidden>Solo audio</span><video id="self" muted autoplay playsinline hidden></video><button id="resume" hidden>Reproducir audio</button><article id="card"><h1 id="title">Sala privada</h1><p id="desc">Abre la invitación completa desde el chat de Keloke.</p><button id="go" hidden>Entrar con cámara</button> <button id="audio" hidden>Solo audio</button></article></section>
+<small id="info" aria-live="polite">Sala de dos personas · Sin grabación</small><footer><button id="mic" hidden>Silenciar</button><button id="cam" hidden>Apagar cámara</button><button id="leave" hidden>Salir</button></footer></main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id),host=location.hash.startsWith('#h.'),[mode,room,ticket]=location.hash.slice(1).split('.');
@@ -20,7 +20,7 @@ function signal(op,sdp=''){
 function finish(note='La videollamada terminó.',notify=true){
  if(ended)return;ended=true;clearTimeout(timer);clearTimeout(limit);clearTimeout(disconnect);
  if(notify&&ready)signal('end').catch(()=>{});
- if(synthetic){clearInterval(paint);ac?.close()}if(pc)pc.close();if(stream)stream.getTracks().forEach(t=>t.stop());
+ if(synthetic){clearInterval(paint);ac?.close()}stopRelay();$('screen').hidden=$('avatar').hidden=true;if(pc)pc.close();if(stream)stream.getTracks().forEach(t=>t.stop());
  for(const id of ['self','remote','resume','go','audio','leave','mic','cam'])$(id).hidden=true;
  $('remote').srcObject=$('self').srcObject=null;
  show('Sala cerrada',note);$('info').textContent='Puedes cerrar esta pestaña.';
@@ -60,8 +60,87 @@ function sample(video){
  gain.gain.value=0.001;osc.connect(gain).connect(dest);osc.start();m.addTrack(dest.stream.getAudioTracks()[0]);$('remote').muted=true;
  if(video){const c=document.createElement('canvas');c.width=320;c.height=240;const ctx=c.getContext('2d');
  paint=setInterval(()=>{ctx.fillStyle=host?'#164f44':'#115270';ctx.fillRect(0,0,320,240);ctx.fillStyle='white';ctx.font='20px sans-serif';ctx.fillText((host?'Keloke':'Cliente')+' · Prueba',15,100);ctx.fillRect(15,120,(Date.now()/10)%280,4)},70);m.addTrack(c.captureStream(12).getVideoTracks()[0])}return m}
+let fallback=false,ws,audioCtx,node,deadline,heartbeat,watch,playAt=0,heard=0,seen=0,readyTime=0;
+function stopRelay(){
+ clearTimeout(deadline);clearInterval(heartbeat);clearInterval(watch);
+ if(node){node.onaudioprocess=null;node.disconnect()}audioCtx?.close().catch(()=>{});
+ if(ws){ws.onclose=null;ws.close()}
+}
+function decide(){
+ if(!deadline&&!fallback&&!ended)deadline=setTimeout(()=>{if(!ended&&pc?.connectionState!=='connected')bridge()},8500)
+}
+async function bridge(){
+ if(fallback||ended||!hasAnswer)return;
+ fallback=true;clearTimeout(disconnect);clearTimeout(deadline);
+ pc.onconnectionstatechange=null;pc.close();$('remote').hidden=true;$('remote').srcObject=null;
+ show('Probando otra ruta','Usaremos la conexión de respaldo de Keloke. La calidad del video puede bajar.');
+ try{
+ const res=await signal('relay');if(!check(res)||!res.bridge||ended)return;
+ const material=Uint8Array.from(res.bridge.match(/../g),x=>parseInt(x,16));
+ const aes=await crypto.subtle.importKey('raw',material,'AES-GCM',false,['encrypt','decrypt']);
+ const topic='realtime:kv-'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',material)),n=>n.toString(16).padStart(2,'0')).join('');
+ if(ended)return;
+ let ref=0, frame=0, last=Date.now(),sentSeq=0,recvSeq=-1;
+ const draw=document.createElement('canvas'),ctx=draw.getContext('2d'),out=$('screen');
+ const capture=$('self');
+ const rate=16000;
+ const encode=a=>btoa(String.fromCharCode(...a)), decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ const socket=new WebSocket('wss://ggqsgkaeopvbsultjgvt.supabase.co/realtime/v1/websocket?apikey='+key+'&vsn=1.0.0');ws=socket;
+ function push(event,payload,channel=topic){socket.send(JSON.stringify({topic:channel,event,payload,ref:String(++ref)}))}
+ socket.onopen=()=>push('phx_join',{config:{broadcast:{ack:false,self:false},presence:{enabled:false},postgres_changes:[],private:false}});
+ socket.onclose=()=>finish('La red interrumpió la conexión de respaldo.');
+ const send=async samples=>{
+  if(ended||socket.readyState!==1||socket.bufferedAmount>60000)return;
+  let image='';
+  if(++frame%2===0&&capture.videoWidth&&stream.getVideoTracks()[0]?.enabled){
+   const ratio=capture.videoWidth/capture.videoHeight;
+   draw.width=Math.round(320*Math.min(1,ratio));draw.height=Math.round(draw.width/ratio);
+   ctx.drawImage(capture,0,0,draw.width,draw.height);image=draw.toDataURL('image/jpeg',0.45).split(',')[1];
+  }
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const packet=new TextEncoder().encode(JSON.stringify([host,++sentSeq,encode(new Uint8Array(samples.buffer)),image,!!stream.getVideoTracks()[0]?.enabled]));
+  const enc=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,packet));
+  if(!ended&&socket.readyState===1&&enc.length<47000)push('broadcast',{type:'broadcast',event:'media',payload:{i:encode(iv),c:encode(enc)}})
+ };
+ socket.onmessage=async e=>{
+  try{
+   const m=JSON.parse(e.data);
+   if(m.event==='phx_reply'&&m.ref==='1'){
+    if(m.payload.status!=='ok')return finish('El servicio de respaldo no está disponible.');
+    heartbeat=setInterval(()=>{if(socket.readyState===1)push('heartbeat',{},'phoenix')},20000);
+    const src=audioCtx.createMediaStreamSource(stream);
+    node=audioCtx.createScriptProcessor(2048,1,1);
+    node.onaudioprocess=e=>{
+      const input=e.inputBuffer.getChannelData(0),data=new Int16Array(input.length);
+      if(stream.getAudioTracks()[0].enabled)for(let j=0;j<input.length;j++)data[j]=Math.round(Math.min(1,Math.max(-1,input[j]))*32767);
+      send(data).catch(()=>finish('La conexión de respaldo se interrumpió.'))
+    };
+    src.connect(node);node.connect(audioCtx.destination);if(audioCtx.state!=='running')$('resume').hidden=false;
+    return
+   }
+   if(m.event!=='broadcast'||m.payload.event!=='media'||ended)return;
+   const {i,c}=m.payload.payload;if(!c||c.length>66000)return;
+   const buf=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(i)},aes,decode(c));
+   const [origin,seq,sound,jpeg,video]=JSON.parse(new TextDecoder().decode(buf));
+   if(origin===host||seq<=recvSeq||ended)return;
+   recvSeq=seq;last=Date.now();heard++;$('card').hidden=true;
+   if(!video){out.hidden=true;$('avatar').hidden=false}
+   else if(jpeg){$('avatar').hidden=true;out.hidden=false;out.src='data:image/jpeg;base64,'+jpeg;seen++}
+   const pcm=new Int16Array(decode(sound).buffer),chunk=audioCtx.createBuffer(1,pcm.length,rate),ch=chunk.getChannelData(0);
+   for(let j=0;j<pcm.length;j++)ch[j]=pcm[j]/32768;
+   const now=audioCtx.currentTime;
+   if(playAt<now||playAt>now+0.65)playAt=now+0.10;
+   if(audioCtx.state==='running'){const soundNode=audioCtx.createBufferSource();soundNode.buffer=chunk;soundNode.connect(audioCtx.destination);soundNode.start(playAt);playAt+=chunk.duration}
+   $('info').textContent=synthetic?'Prueba · audio '+heard+' · video '+seen:'En línea · Respaldo de Keloke · Hasta 15 min';
+  }catch{/* ignore invalid media */}
+ };
+ watch=setInterval(()=>{if(Date.now()-last>30000)finish('No fue posible mantener la conexión. Prueba otra red.')},3000)
+ }catch{finish('No se pudo iniciar la conexión de respaldo.')}
+}
+
 async function enter(video){
  if(ended||busy||active)return;busy=true;clearTimeout(timer);actions(false);show('Preparando la llamada','Permite el acceso al micrófono'+(video?' y la cámara':'')+'.');
+ try{if(!audioCtx){audioCtx=new AudioContext({sampleRate:16000});audioCtx.resume().catch(()=>{})}}catch{}
  try{stream=synthetic?sample(video):await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:video?{facingMode:'user',width:{ideal:960},height:{ideal:540}}:false})}catch{
  busy=false;show('Revisa los permisos','Permite el micrófono y la cámara en el navegador. También puedes elegir solo audio.');actions(true);return}
  if(ended){stream.getTracks().forEach(t=>t.stop());return}
@@ -74,7 +153,7 @@ async function enter(video){
  pc.onconnectionstatechange=()=>{
  if(ended)return;
  if(pc.connectionState==='connected'){if(synthetic)setTimeout(async()=>{if(ended)return;const stats=Array.from((await pc.getStats()).values()).filter(x=>x.type==='inbound-rtp');$('info').textContent='Prueba · '+stats.map(x=>x.kind+' '+x.bytesReceived+' bytes '+(x.framesDecoded||'')).join(' · ')},4000);clearTimeout(disconnect);$('card').hidden=true;$('info').textContent='En línea · Conexión directa';}
- if(pc.connectionState==='failed')finish('La red no permitió conectar. Prueba otra red y solicita un nuevo enlace.');
+ if(pc.connectionState==='failed')bridge();
  if(pc.connectionState==='disconnected'){clearTimeout(disconnect);$('info').textContent='Reconectando…';disconnect=setTimeout(()=>finish('Se perdió la conexión.'),15000)}
  };
  if(host)await pc.setRemoteDescription({type:'offer',sdp:r.sdp});
@@ -90,7 +169,7 @@ async function enter(video){
  }catch{finish('No fue posible iniciar la llamada. Prueba con Chrome o Safari y un enlace nuevo.')}
 }
 $('go').onclick=()=>enter(true);$('audio').onclick=()=>enter(false);
-$('resume').onclick=async()=>{await $('remote').play();$('resume').hidden=true};
+$('resume').onclick=async()=>{if(fallback)await audioCtx.resume();else await $('remote').play();$('resume').hidden=true};
 $('leave').onclick=()=>finish();
 $('mic').onclick=()=>{let t=stream.getAudioTracks()[0];t.enabled=!t.enabled;$('mic').textContent=t.enabled?'Silenciar':'Activar micrófono'};
 $('cam').onclick=()=>{let t=stream.getVideoTracks()[0];t.enabled=!t.enabled;$('cam').textContent=t.enabled?'Apagar cámara':'Activar cámara'};
