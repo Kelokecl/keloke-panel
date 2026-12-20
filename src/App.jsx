@@ -5,6 +5,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "r
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 
 import Login from "./components/Login";
+import WhatsAppVoice from "./components/whatsapp/WhatsAppVoice";
 import MainApp from "./components/MainApp";
 
 import OAuthCallback from "./components/OAuthCallback";
@@ -63,7 +64,7 @@ function AppRoutes() {
         path="/*"
         element={
           <PrivateRoute>
-            <MainApp />
+            <><MainApp /><WhatsAppVoice /></>
           </PrivateRoute>
         }
       />
