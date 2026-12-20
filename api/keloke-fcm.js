@@ -43,6 +43,7 @@ async function accessToken(assertion) {
   return (await pending).token;
 }
 export default async function handler(req,res) {
+  res.setHeader("X-Keloke-Alerts","android-sound-v1");
   res.setHeader("Cache-Control","no-store");
   if(req.method!=="POST")return res.status(405).json({ok:false});
   const contentType=req.headers["content-type"]||"";
@@ -63,8 +64,26 @@ export default async function handler(req,res) {
     const {job}=await bodyJson(redeem);
     if(!job || (job.check!==true && (!/^[A-Za-z0-9:_-]{30,1024}$/.test(job.token??"")||job.data?.kind!=="keloke_chat"||!/^\d{1,19}$/.test(job.data?.message_id??""))))
       return res.status(502).json({ok:false,stage:"ticket"});
-    const message = job.check===true ? {topic:"keloke_validation_not_sent",data:{kind:"validation"}}
-      : {token:job.token,data:job.data,android:{priority:"HIGH",ttl:"120s"}};
+    // Let Android display background alerts. Keep the bridge payload for foreground and tap.
+    // Use the same notification settings in Firebase validation and production.
+    const checking = job.check === true;
+    const data = checking ? {kind:"validation"} : job.data;
+    const preview = !checking && typeof data.sender === "string" && typeof data.snippet === "string";
+    const message = {
+      ...(checking ? {topic:"keloke_validation_not_sent"} : {token:job.token}),
+      data,
+      notification:{
+        title:preview ? data.sender.slice(0,64) || "Keloke Atención" : "Keloke Atención",
+        body:preview ? data.snippet.slice(0,140) || "Nuevo mensaje de WhatsApp" : "Nuevo mensaje de WhatsApp"
+      },
+      android:{
+        priority:"HIGH", ttl:"120s",
+        notification:{
+          sound:"default", default_vibrate_timings:true, visibility:"PRIVATE",
+          tag:checking ? "keloke-validation" : "keloke-chat-"+data.message_id
+        }
+      }
+    };
     const access=await accessToken(oidc);
     const result=await fetch(fcm,{
       method:"POST",headers:{authorization:"Bearer "+access,"content-type":"application/json"},
