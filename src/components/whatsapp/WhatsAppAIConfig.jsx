@@ -1,420 +1,63 @@
-import { useEffect, useMemo, useState } from "react";
-import { supabase } from "../../lib/supabase";
-import {
-  Bot,
-  Save,
-  AlertCircle,
-  CheckCircle,
-  Loader,
-  Clock,
-  Settings,
-  MessageSquare,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+import {useEffect,useState,useRef} from 'react'
+import {supabase} from '../../lib/supabase'
+import {Bot,Send,RotateCcw} from 'lucide-react'
 
-const DEFAULTS = {
-  // OJO: NO ponemos id aquí
-  auto_reply_enabled: false,
-  reply_outside_schedule: true,
-  start_time: "09:00",
-  end_time: "18:00",
-  days_enabled: ["1", "2", "3", "4", "5"], // Lun-Vie como TEXT[]
-  training_data: "",
-  greeting_message: "Hola! 🙌 Soy la asistente de Keloke. ¿Qué producto buscas y para qué uso?",
-  ai_provider: "openai",
-  ai_model: "gpt-5-mini",
-  max_tokens: 220,
-  temperature: 0.7,
-};
-
-export default function WhatsAppAIConfig({ onConfigUpdate }) {
-  const [config, setConfig] = useState(DEFAULTS);
-  const [rowId, setRowId] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [message, setMessage] = useState(null);
-
-  const days = useMemo(
-    () => [
-      { id: "1", name: "Lun" },
-      { id: "2", name: "Mar" },
-      { id: "3", name: "Mié" },
-      { id: "4", name: "Jue" },
-      { id: "5", name: "Vie" },
-      { id: "6", name: "Sáb" },
-      { id: "7", name: "Dom" },
-    ],
-    []
-  );
-
-  useEffect(() => {
-    loadConfig();
-  }, []);
-
-  async function loadConfig() {
-    try {
-      setIsLoading(true);
-
-      // Traemos la primera fila (single row config)
-      const { data, error } = await supabase
-        .from("whatsapp_ai_config")
-        .select("*")
-        .order("id", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-
-      if (error) throw error;
-
-      if (data?.id) {
-        setRowId(data.id);
-        setConfig({
-          ...DEFAULTS,
-          ...data,
-          // aseguremos types
-          days_enabled: Array.isArray(data.days_enabled) ? data.days_enabled : DEFAULTS.days_enabled,
-        });
-      } else {
-        // No existe fila -> dejamos defaults en UI
-        setRowId(null);
-        setConfig(DEFAULTS);
-      }
-    } catch (err) {
-      console.error("Error loading config:", err);
-      setMessage({ type: "error", text: "Error al cargar la configuración" });
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function saveConfig() {
-    setIsSaving(true);
-    setMessage(null);
-
-    try {
-      const payload = {
-        ...config,
-        // updated_at existe en tu tabla (según captura)
-        updated_at: new Date().toISOString(),
-      };
-
-      // MUY IMPORTANTE: nunca mandar id en insert si es identity generated always
-      delete payload.id;
-
-      let writeError = null;
-
-      if (rowId) {
-        // UPDATE (no insert)
-        const { error } = await supabase
-          .from("whatsapp_ai_config")
-          .update(payload)
-          .eq("id", rowId);
-        writeError = error;
-      } else {
-        // INSERT (sin id)
-        const { data, error } = await supabase
-          .from("whatsapp_ai_config")
-          .insert(payload)
-          .select("id")
-          .single();
-        writeError = error;
-        if (!writeError && data?.id) setRowId(data.id);
-      }
-
-      if (writeError) throw writeError;
-
-      setMessage({ type: "success", text: "Configuración guardada ✅" });
-      if (onConfigUpdate) onConfigUpdate();
-    } catch (err) {
-      console.error("Error saving config:", err);
-      setMessage({
-        type: "error",
-        text: "Error al guardar. Revisa RLS/permisos y que exista la tabla/columnas.",
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  function toggleDay(dayId) {
-    const current = new Set(config.days_enabled || []);
-    if (current.has(dayId)) current.delete(dayId);
-    else current.add(dayId);
-
-    setConfig({
-      ...config,
-      days_enabled: Array.from(current).sort(),
-    });
-  }
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <Loader className="w-8 h-8 animate-spin text-green-500" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="max-w-4xl mx-auto p-6 space-y-6">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-purple-500 to-indigo-600 rounded-xl p-6 text-white">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
-            <Bot className="w-8 h-8" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold mb-1">IA para WhatsApp</h1>
-            <p className="text-white/90">Respuestas automáticas con OpenAI (GPT-5 mini)</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Alert */}
-      {message && (
-        <div
-          className={`p-4 rounded-lg flex items-center gap-3 ${
-            message.type === "success"
-              ? "bg-green-50 border border-green-200 text-green-700"
-              : "bg-red-50 border border-red-200 text-red-700"
-          }`}
-        >
-          {message.type === "success" ? (
-            <CheckCircle className="w-5 h-5 flex-shrink-0" />
-          ) : (
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          )}
-          <p className="text-sm font-medium">{message.text}</p>
-        </div>
-      )}
-
-      {/* Estado */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-        <div className="flex items-center justify-between mb-6">
-          <div className="flex items-center gap-3">
-            <Zap className="w-6 h-6 text-purple-600" />
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900">Estado de la IA</h2>
-              <p className="text-sm text-gray-600">Activar/desactivar respuestas automáticas</p>
-            </div>
-          </div>
-
-          <button
-            onClick={() =>
-              setConfig({ ...config, auto_reply_enabled: !config.auto_reply_enabled })
-            }
-            className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors ${
-              config.auto_reply_enabled ? "bg-green-500" : "bg-gray-300"
-            }`}
-          >
-            <span
-              className={`inline-block h-6 w-6 transform rounded-full bg-white shadow-lg transition-transform ${
-                config.auto_reply_enabled ? "translate-x-7" : "translate-x-1"
-              }`}
-            />
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 p-3 bg-purple-50 rounded-lg">
-          <Sparkles className="w-5 h-5 text-purple-600" />
-          <p className="text-sm text-purple-700">
-            {config.auto_reply_enabled
-              ? "✅ La IA responderá automáticamente"
-              : "⏸️ La IA está pausada (no responde automático)"}
-          </p>
-        </div>
-      </div>
-
-      {/* Horario */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-        <div className="flex items-center gap-3 mb-6">
-          <Clock className="w-6 h-6 text-blue-600" />
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">Horario de Atención</h2>
-            <p className="text-sm text-gray-600">Define cuándo la IA debe responder</p>
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={!!config.reply_outside_schedule}
-              onChange={(e) =>
-                setConfig({ ...config, reply_outside_schedule: e.target.checked })
-              }
-              className="w-4 h-4 text-purple-600 rounded focus:ring-2 focus:ring-purple-500"
-            />
-            <span className="text-sm font-medium text-gray-700">
-              Solo responder fuera del horario de atención
-            </span>
-          </label>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Hora de inicio
-              </label>
-              <input
-                type="time"
-                value={config.start_time || "09:00"}
-                onChange={(e) => setConfig({ ...config, start_time: e.target.value })}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Hora de término
-              </label>
-              <input
-                type="time"
-                value={config.end_time || "18:00"}
-                onChange={(e) => setConfig({ ...config, end_time: e.target.value })}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-3">
-              Días de atención
-            </label>
-            <div className="flex gap-2 flex-wrap">
-              {days.map((d) => {
-                const active = (config.days_enabled || []).includes(d.id);
-                return (
-                  <button
-                    key={d.id}
-                    onClick={() => toggleDay(d.id)}
-                    className={`py-2 px-4 rounded-lg text-sm font-medium transition-colors ${
-                      active
-                        ? "bg-purple-500 text-white"
-                        : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                    }`}
-                  >
-                    {d.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Entrenamiento */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-        <div className="flex items-center gap-3 mb-6">
-          <MessageSquare className="w-6 h-6 text-green-600" />
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">Entrenar la IA</h2>
-            <p className="text-sm text-gray-600">Contexto para vender y atender “nivel dios”</p>
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          <textarea
-            value={config.training_data || ""}
-            onChange={(e) => setConfig({ ...config, training_data: e.target.value })}
-            rows={10}
-            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none"
-            placeholder="Escribe aquí el guión de ventas, políticas de envío, devoluciones, tono, objeciones, etc."
-          />
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Mensaje de bienvenida (opcional)
-            </label>
-            <input
-              type="text"
-              value={config.greeting_message || ""}
-              onChange={(e) => setConfig({ ...config, greeting_message: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Avanzado */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-        <div className="flex items-center gap-3 mb-6">
-          <Settings className="w-6 h-6 text-gray-600" />
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">Configuración Avanzada</h2>
-            <p className="text-sm text-gray-600">Modelo y parámetros</p>
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Modelo</label>
-            <select
-              value={config.ai_model || "gpt-5-mini"}
-              onChange={(e) => setConfig({ ...config, ai_model: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-            >
-              <option value="gpt-5-mini">GPT-5 mini (recomendado)</option>
-              <option value="gpt-4.1-mini">GPT-4.1 mini</option>
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Tokens máximos
-              </label>
-              <input
-                type="number"
-                value={config.max_tokens ?? 220}
-                onChange={(e) =>
-                  setConfig({ ...config, max_tokens: Number(e.target.value || 220) })
-                }
-                min="60"
-                max="800"
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Temperatura ({config.temperature ?? 0.7})
-              </label>
-              <input
-                type="range"
-                value={config.temperature ?? 0.7}
-                onChange={(e) =>
-                  setConfig({ ...config, temperature: Number(e.target.value) })
-                }
-                min="0"
-                max="1"
-                step="0.1"
-                className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Guardar */}
-      <div className="sticky bottom-6">
-        <button
-          onClick={saveConfig}
-          disabled={isSaving}
-          className="w-full flex items-center justify-center gap-2 px-6 py-4 bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-medium rounded-xl hover:from-purple-600 hover:to-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl"
-        >
-          {isSaving ? (
-            <>
-              <Loader className="w-5 h-5 animate-spin" />
-              Guardando...
-            </>
-          ) : (
-            <>
-              <Save className="w-5 h-5" />
-              Guardar Configuración
-            </>
-          )}
-        </button>
-      </div>
-    </div>
-  );
+const fields='id,auto_reply_enabled,reply_outside_schedule,start_time,end_time,days_enabled,training_data,ai_model,updated_at'
+const panel='rounded-2xl border border-slate-700 p-4 space-y-3 bg-[#162329]'
+const field='w-full rounded-xl bg-[#0b141a] border border-slate-600 p-3 text-base text-white'
+export default function WhatsAppAIConfig({onConfigUpdate}){
+ const [cfg,set]=useState(null),[status,note]=useState('Cargando agente…'),[busy,wait]=useState(false)
+ const [history,chat]=useState([]),[draft,write]=useState(''),[error,warn]=useState(''),[thinking,think]=useState(false)
+ const list=useRef()
+ useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[history,thinking])
+ async function load(){
+   const {data,error}=await supabase.from('whatsapp_ai_config').select(fields).order('id').limit(1).maybeSingle()
+   if(error||!data)return note('No se pudo leer la configuración.')
+   set(data);note('')
+ }
+ useEffect(()=>{load()},[])
+ function change(key,value){set({...cfg,[key]:value});note('Cambios sin guardar')}
+ async function save(){
+   if(!cfg.reply_outside_schedule&&(!cfg.days_enabled?.length||!cfg.start_time||!cfg.end_time||cfg.start_time===cfg.end_time))return note('Elige días y un horario válido.')
+   wait(true)
+   const {id,updated_at,ai_model,...values}=cfg
+   const {data,error}=await supabase.from('whatsapp_ai_config').update({...values,updated_at:new Date().toISOString()}).eq('id',id).eq('updated_at',updated_at).select(fields).maybeSingle()
+   wait(false)
+   if(error||!data)return note('No se guardó. Vuelve a abrir el panel para leer la versión actual.')
+   set(data);note('Configuración guardada');onConfigUpdate?.()
+ }
+ async function preview(e){
+   e.preventDefault()
+   const text=draft.trim()
+   if(!text||thinking)return
+   warn('');think(true)
+   try{
+     const {data,error}=await supabase.functions.invoke('whatsapp-send',{body:{op:'preview',text,history:history.slice(-10)}})
+     if(error||!data?.preview?.text)throw Error()
+     const a=data.preview
+     chat([...history,{role:'cliente',content:text},{role:'keloke',content:a.text,label:a.human?'Pasa al equipo':a.used?'Agente IA':'Respuesta directa'}])
+     write('')
+   }catch{warn('No se pudo simular. Revisa la sesión de administrador e inténtalo otra vez.')}
+   finally{think(false)}
+ }
+ if(!cfg)return <button className="p-5" onClick={load}>{status} · Reintentar</button>
+ return <div className="min-h-full bg-[#0b141a] text-slate-100 p-4">
+ <div className="max-w-3xl mx-auto space-y-4 pb-16">
+ <header className="flex items-center gap-3"><Bot size={30} color="#37dfad"/><div><h2 className="font-semibold text-xl">Agente de ventas</h2><p className="text-sm text-slate-300">Keloke · {cfg.ai_model}</p></div></header>
+ <section className={panel}>
+ {[['auto_reply_enabled','Responder mensajes entrantes'],['reply_outside_schedule','Atender las 24 horas']].map(([key,label])=><label key={key} className="flex items-center justify-between gap-2">{label}<input type="checkbox" className="accent-emerald-400 w-5 h-5" checked={!!cfg[key]} onChange={e=>change(key,e.target.checked)}/></label>)}
+ {!cfg.reply_outside_schedule&&<div><p>Horario de Santiago</p><div className="flex gap-2 my-2">{['start_time','end_time'].map((key,i)=><input key={key} type="time" aria-label={i?'Fin':'Inicio'} className={field+' min-w-0'} value={cfg[key]?.slice(0,5)||''} onChange={e=>change(key,e.target.value)}/>)}</div>
+ <div className="flex flex-wrap gap-2">{['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map((day,i)=>{
+ const id=String(i+1),days=cfg.days_enabled||[],on=days.includes(id)
+ return <button key={id} aria-pressed={on} className={'rounded-full px-3 py-2 '+(on?'bg-emerald-800':'bg-slate-700')} onClick={()=>change('days_enabled',on?days.filter(d=>d!==id):[...days,id])}>{day}</button>})}</div></div>}
+ <p className="text-sm text-slate-300">Los chats que tomas quedan en pausa hasta que los devuelvas a la IA. El equipo atiende reclamos, problemas de pago y solicitudes de atención personal.</p>
+ <label className="block">Estilo y orientación comercial<textarea className={field+' mt-2'} rows={4} maxLength={1400} value={cfg.training_data||''} onChange={e=>change('training_data',e.target.value)}/></label>
+ <button className="bg-emerald-400 rounded-full px-5 py-2 text-slate-950 font-semibold" disabled={busy} onClick={save}>{busy?'Guardando…':'Guardar cambios'}</button>
+ <p role="status" className="text-sm">{status}</p></section>
+ <section className={panel}><div className="flex justify-between items-center"><h3 className="font-semibold text-lg">Probar conversación</h3><button disabled={thinking} onClick={()=>{chat([]);write('');warn('')}} aria-label="Reiniciar prueba"><RotateCcw size={19}/></button></div>
+ <p className="text-sm text-slate-300">Usa datos ficticios. La prueba usa la configuración guardada y puede consumir saldo de la API. No envía mensajes a WhatsApp.</p>
+ <div ref={list} aria-live="polite" className="max-h-80 overflow-y-auto space-y-2">{history.map((m,i)=><div key={i} className={'whitespace-pre-wrap rounded-xl p-3 max-w-[90%] '+(m.label?'bg-slate-700':'ml-auto bg-emerald-800')} style={{overflowWrap:'anywhere'}}>{m.label&&<small className="block text-emerald-200">{m.label}</small>}{m.content}</div>)}{thinking&&<span>Consultando…</span>}</div>
+ {error&&<p role="alert">{error}</p>}
+ <form onSubmit={preview} className="flex gap-3"><input aria-label="Mensaje de prueba" disabled={thinking} className={field+' min-w-0'} placeholder="¿Tienen impresoras A4?" maxLength={600} value={draft} onChange={e=>write(e.target.value)}/><button aria-label="Simular respuesta" disabled={thinking||!draft.trim()} className="text-emerald-300 p-2"><Send/></button></form></section>
+ </div></div>
 }
