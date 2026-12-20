@@ -1,3 +1,4 @@
+import {profiles,withProfile} from './whatsapp/addressBook';
 import './whatsapp/inbox.css';
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -15,6 +16,7 @@ export default function WhatsAppModule() {
   const [connection, setConnection] = useState(null);
   const [selectedContact, setSelectedContact] = useState(null);
   const [showClientModal, setShowClientModal] = useState(false);
+  const [bookVersion,refreshBook]=useState(0);
   const [modalContact, setModalContact] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [currentView, setCurrentView] = useState('chat'); // 'chat' o 'ai-config'
@@ -32,7 +34,9 @@ export default function WhatsAppModule() {
       const { data } = await supabase.from('whatsapp_messages')
         .select('phone_number,contact_name').eq('id', requestedId).eq('direction', 'inbound').maybeSingle();
       if (current && data?.phone_number) {
-        setSelectedContact(data);
+        const saved=await profiles([data.phone_number],new AbortController().signal).catch(()=>new Map());
+        if(!current)return;
+        setSelectedContact(withProfile(data,saved.get(data.phone_number)));
         setCurrentView('chat');
       }
       if (current) setQuery({}, { replace: true });
@@ -78,10 +82,9 @@ export default function WhatsAppModule() {
     setModalContact(null);
   }
 
-  function handleSaveContact() {
-    if (selectedContact?.phone_number === modalContact?.phone_number) {
-      // si quieres, acá luego actualizamos el state del contacto seleccionado
-    }
+  function handleSaveContact(updated) {
+    setSelectedContact(c=>c?.phone_number===updated.phone_number?updated:c);
+    refreshBook(n=>n+1);
   }
 
   const isChatView = currentView === 'chat';
@@ -120,7 +123,7 @@ export default function WhatsAppModule() {
               - Desktop: siempre visible
               - Móvil: se oculta si hay chat seleccionado */}
           <div className={`kw-list-wrap w-full md:w-96 shrink-0 ${selectedContact ? 'hidden md:block' : 'block'}`}>
-            <WhatsAppConversationsList
+            <WhatsAppConversationsList bookVersion={bookVersion} onProfile={handleShowClientInfo}
               onAI={()=>{setCurrentView('ai-config');setSelectedContact(null)}}
               onSelectContact={(c) => setSelectedContact(c)}
               selectedContact={selectedContact}

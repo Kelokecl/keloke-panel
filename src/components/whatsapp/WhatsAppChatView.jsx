@@ -338,11 +338,11 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
         <button type="button" onClick={onBack} aria-label="Volver a chats" className="p-2 rounded-full hover:bg-gray-100 md:hidden">
           <ArrowLeft className="w-5 h-5" />
         </button>
-        <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center text-white">
+        <button title="Ver perfil" onClick={()=>onShowClientInfo(contact)} className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center text-white">
           {contact.profile_picture_url?<img className="rounded-full w-full h-full object-cover" src={contact.profile_picture_url} alt=""/>:contact.contact_name?.trim().split(/ +/).slice(0,2).map(x=>x[0]).join('').toUpperCase()||<User size={18}/>}
-        </div>
+        </button>
 
-        <div className="flex-1 min-w-0">
+        <button title={contact.saved?"Editar contacto":"Guardar contacto"} onClick={()=>onShowClientInfo(contact)} className="flex-1 min-w-0 text-left">
           <h3 className="font-semibold text-gray-900 truncate">{contact.contact_name || contact.phone_number}</h3>
           <div className="flex items-center gap-2">
             <p className="hidden lg:block text-xs text-gray-500">{contact.phone_number}</p>
@@ -355,7 +355,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
             )}
 
           </div>
-        </div>
+        </button>
 
         {/^\+?\d{7,15}$/.test(phone)&&<button title="Abrir marcador del teléfono" className="kw-btn" onClick={()=>{if(window.confirm('¿Abrir el marcador para una llamada telefónica normal al +'+phone.replace(/\D/g,'')+'?'))window.location.href='tel:+'+phone.replace(/\D/g,'')}}><Phone size={19}/></button>}
         <button title="Buscar en el chat" className="kw-btn" onClick={()=>setSearch(search===null?'':null)}><Search size={18}/></button>

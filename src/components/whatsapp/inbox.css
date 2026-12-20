@@ -167,3 +167,19 @@
 .kw-row h4{font-weight:600;font-size:17px;letter-spacing:0}
 .kw-chat .kw-voice{width:min(68vw,290px)}
 @media(max-width:360px){.kw-compose>button,.kw-chat .kw-btn{min-width:29px;width:30px}.kw-compose textarea{font-size:16px}.kw-compose .kw-camera{margin-right:4px}}
+.kw-card[open]{margin:auto;width:min(94vw,440px);max-height:92dvh;padding:0;background:#172126;color:#eff7f5;overflow:auto;border:none;border-radius:22px;color-scheme:dark;overscroll-behavior:contain}
+.kw-card::backdrop{background:#000b}
+.kw-card header,.kw-card footer{position:sticky;display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#172126;z-index:1}
+.kw-card header{top:0;border-bottom:1px solid #ffffff14;font-size:18px}
+.kw-card footer{bottom:0;border-top:1px solid #ffffff14}
+.kw-card fieldset{padding:12px 18px;min-width:0}
+.kw-card label,.kw-card small{display:block;font-size:13px;color:#c1cdcf;margin:12px 0}
+.kw-card :is(input:not([hidden]),select,textarea){display:block;width:100%;background:#0c1316;color:#fff;border:1px solid #344349;border-radius:11px;font-size:16px;padding:10px;margin-top:5px}
+.kw-card p{font-size:13px;text-align:center;color:#abbcbe;overflow-wrap:anywhere}
+.kw-card p[role=alert]{color:#ffb2a1;padding:8px}
+.kw-face{width:84px;height:84px;border-radius:50%;background:#26483e;display:grid;place-items:center;margin:auto;overflow:hidden}
+.kw-card-actions,.kw-card button{display:flex;align-items:center;justify-content:center;gap:8px}
+.kw-card button{padding:8px;color:#6ae2b4;font-weight:550;font-size:14px}
+.kw-card footer button{background:#26d678;color:#072617;border-radius:24px;width:100%;padding:12px}
+.kw-card button:disabled{opacity:.5}
+.kw-list .kw-row>button[title="Editar contacto"]{padding-inline:12px;color:#6ce3ab}

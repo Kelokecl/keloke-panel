@@ -1,168 +1,86 @@
-import { useState, useEffect } from 'react';
-import { X, User, Phone, Mail, MapPin, FileText, Save } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import {useState,useEffect,useRef} from 'react';
+import {Camera,UserRound,Download,X} from 'lucide-react';
+import {supabase} from '../../lib/supabase';
+import {withProfile} from './addressBook';
 
-export default function WhatsAppClientModal({ contact, onClose, onSave }) {
-  const [formData, setFormData] = useState({
-    contact_name: '',
-    email: '',
-    address: '',
-    notes: '',
-  });
-  const [isSaving, setIsSaving] = useState(false);
+async function resize(file){
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>10000000)throw Error();
+  const img=await createImageBitmap(file);
+  try{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=180;
+    const ctx=canvas.getContext('2d'),s=Math.min(img.width,img.height);
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,180,180);
+    ctx.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,180,180);
+    return canvas.toDataURL('image/jpeg',.76);
+  }finally{img.close()}
+}
+function downloadCard(name,phone,email){
+  const clean=s=>s.replace(/[\r\n]/g,' ').replace(/([\\,;])/g,'\\$1');
+  const lines=['BEGIN:VCARD','VERSION:3.0','FN:'+clean(name),'N:;'+clean(name)+';;;','TEL;TYPE=CELL:+'+phone.replace(/\D/g,'')];
+  if(email)lines.push('EMAIL:'+clean(email));
+  const url=URL.createObjectURL(new Blob([[...lines,'END:VCARD',''].join('\r\n')],{type:'text/vcard'}));
+  const a=document.createElement('a');a.href=url;a.download='Contacto-Keloke.vcf';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
 
-  useEffect(() => {
-    if (contact) {
-      setFormData({
-        contact_name: contact.contact_name || '',
-        email: contact.email || '',
-        address: contact.address || '',
-        notes: contact.notes || '',
-      });
-    }
-  }, [contact]);
-
-  async function handleSave() {
-    if (!contact) return;
-
-    setIsSaving(true);
-    try {
-      const { error } = await supabase
-        .from('whatsapp_contacts')
-        .update({
-          contact_name: formData.contact_name,
-          email: formData.email,
-          address: formData.address,
-          notes: formData.notes,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('phone_number', contact.phone_number);
-
-      if (error) throw error;
-
-      onSave && onSave({ ...contact, ...formData });
-      onClose();
-    } catch (err) {
-      console.error('Error saving contact:', err);
-      alert('Error al guardar los datos del cliente');
-    } finally {
-      setIsSaving(false);
-    }
+export default function WhatsAppClientModal({contact,onClose,onSave}){
+  const dialog=useRef(null),picker=useRef(null);
+  const [data,set]=useState(null),[error,warn]=useState(''),[busy,setBusy]=useState(false),[retry,again]=useState(0);
+  const phone=contact.phone_number;
+  useEffect(()=>{const d=dialog.current;d.showModal();return ()=>d.close()},[]);
+  useEffect(()=>{
+    let active=true;
+    warn('');
+    (async()=>{
+      const {data:row,error}=await supabase.from('keloke_address_book').select('*').eq('phone_number',phone).maybeSingle();
+      if(error)throw error;
+      if(active)set(row||{display_name:contact.contact_name||'',email:'',address:'',notes:'',marketing:'pending',evidence:'',photo:null});
+    })().catch(()=>{if(active)warn('No pudimos consultar la ficha.')});
+    return ()=>{active=false};
+  },[phone,retry]);
+  const bind=k=>({value:data[k],onChange:e=>set({...data,[k]:e.target.value})});
+  async function save(e){
+    e.preventDefault();if(busy)return;
+    const {updated_at,decision_recorded_at,...fields}=data;
+    fields.display_name=fields.display_name.trim();fields.evidence=fields.evidence.trim();
+    if(!fields.display_name)return warn('Escribe el nombre del contacto.');
+    if(fields.marketing==='granted'&&fields.evidence.length<5)return warn('Indica cuándo y cómo autorizó las promociones.');
+    setBusy(true);warn('');
+    try{
+      const q=supabase.from('keloke_address_book');
+      const {data:row,error}=await (updated_at?q.update(fields).eq('phone_number',phone).eq('updated_at',updated_at):q.insert({...fields,phone_number:phone})).select('*').single();
+      if(error||!row)throw error;
+      onSave(withProfile(contact,row));onClose();
+    }catch{warn('No se guardó. Revisa la conexión o vuelve a abrir la ficha para comprobar si cambió.')}
+    finally{setBusy(false)}
   }
-
-  if (!contact) return null;
-
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b sticky top-0 bg-white">
-          <h3 className="text-lg font-semibold text-gray-900">
-            Datos del Cliente
-          </h3>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-gray-100 rounded-full transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="p-4 space-y-4">
-          {/* Número de teléfono (solo lectura) */}
-          <div>
-            <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
-              <Phone className="w-4 h-4" />
-              Número de WhatsApp
-            </label>
-            <input
-              type="text"
-              value={contact.phone_number}
-              disabled
-              className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-lg text-gray-600 cursor-not-allowed"
-            />
-          </div>
-
-          {/* Nombre */}
-          <div>
-            <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
-              <User className="w-4 h-4" />
-              Nombre del Cliente
-            </label>
-            <input
-              type="text"
-              value={formData.contact_name}
-              onChange={(e) => setFormData({ ...formData, contact_name: e.target.value })}
-              placeholder="Ej: Juan Pérez"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-            />
-          </div>
-
-          {/* Email */}
-          <div>
-            <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
-              <Mail className="w-4 h-4" />
-              Email (opcional)
-            </label>
-            <input
-              type="email"
-              value={formData.email}
-              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              placeholder="ejemplo@correo.com"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-            />
-          </div>
-
-          {/* Dirección */}
-          <div>
-            <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
-              <MapPin className="w-4 h-4" />
-              Dirección (opcional)
-            </label>
-            <input
-              type="text"
-              value={formData.address}
-              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-              placeholder="Calle, ciudad, país"
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-            />
-          </div>
-
-          {/* Notas */}
-          <div>
-            <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mb-2">
-              <FileText className="w-4 h-4" />
-              Notas
-            </label>
-            <textarea
-              value={formData.notes}
-              onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-              placeholder="Información adicional sobre el cliente..."
-              rows={4}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none"
-            />
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 p-4 border-t bg-gray-50">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded-lg transition-colors"
-          >
-            Cancelar
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={isSaving}
-            className="flex items-center gap-2 px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 disabled:bg-gray-300 transition-colors"
-          >
-            <Save className="w-4 h-4" />
-            {isSaving ? 'Guardando...' : 'Guardar'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <dialog ref={dialog} className="kw-card" onCancel={e=>{e.preventDefault();if(!busy)onClose()}}>
+    <form onSubmit={save}>
+      <header><strong>{data?.updated_at?'Editar contacto':'Guardar contacto'}</strong><button type="button" disabled={busy} aria-label="Cerrar ficha" onClick={onClose}><X/></button></header>
+      {!data&&!error&&<p>Abriendo ficha…</p>}
+      {data&&<fieldset disabled={busy}>
+        <div className="kw-face">{data.photo?<img src={data.photo} alt="Foto del contacto"/>:<UserRound size={42}/>}</div>
+        <input hidden type="file" ref={picker} accept="image/jpeg,image/png,image/webp" aria-label="Archivo de foto" onChange={async e=>{
+          const f=e.target.files?.[0];e.target.value='';if(!f)return;setBusy(true);warn('');
+          try{const photo=await resize(f);set({...data,photo})}catch{warn('Usa JPG, PNG o WebP de hasta 10 MB.')}finally{setBusy(false)}
+        }}/>
+        <div className="kw-card-actions"><button type="button" onClick={()=>picker.current.click()}><Camera size={17}/>{data.photo?'Cambiar foto':'Añadir foto'}</button>
+        {data.photo&&<button type="button" onClick={()=>set({...data,photo:null})}>Quitar foto</button>}</div>
+        <p>+{phone.replace(/\D/g,'')} · {contact.original_name||contact.contact_name||'WhatsApp'}</p>
+        <label>Nombre del contacto<input required maxLength={100} {...bind('display_name')}/></label>
+        <label>Correo electrónico<input type="email" maxLength={254} {...bind('email')}/></label>
+        <label>Dirección<input maxLength={300} {...bind('address')}/></label>
+        <label>Notas privadas<textarea maxLength={1500} rows={2} {...bind('notes')}/></label>
+        <label>Promociones por WhatsApp<select value={data.marketing} onChange={e=>set({...data,marketing:e.target.value,evidence:''})}>
+          <option value="pending">Sin autorización registrada</option><option value="granted">Autorizó recibir promociones</option><option value="withdrawn">No enviar publicidad</option>
+        </select></label>
+        {data.marketing!=='pending'&&<label>Fecha y origen del permiso o baja<input maxLength={400} required={data.marketing==='granted'} placeholder="Fecha y referencia del mensaje" {...bind('evidence')}/></label>}
+        <small>Registra solo permisos expresos. Guarda aquí también las solicitudes de baja. Esta ficha no envía mensajes.</small>
+        {data.updated_at&&<button type="button" onClick={()=>downloadCard(data.display_name,phone,data.email)}><Download size={16}/> Descargar contacto (.vcf)</button>}
+      </fieldset>}
+      {error&&<p role="alert">{error}</p>}
+      {data?<footer><button type="submit" disabled={busy}>{busy?'Procesando…':'Guardar en Keloke'}</button></footer>:error&&<button type="button" onClick={()=>again(x=>x+1)}>Reintentar</button>}
+    </form>
+  </dialog>
 }
