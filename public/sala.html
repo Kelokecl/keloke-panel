@@ -27,7 +27,7 @@ function finish(note='La videollamada terminó.',notify=true){
 }
 function check(r){
  if(ended)return false;
- if(!['open','waiting','accepted'].includes(r.state)){finish(r.state==='busy'?'Ya hay otro dispositivo en esta sala.':'El enlace venció o dejó de estar disponible. Solicita una nueva invitación.',false);return false}
+ if(!['open','waiting','accepted'].includes(r.state)){finish(r.state==='busy'?'Ya hay otro dispositivo en esta sala.':hasAnswer?'La llamada terminó. Puedes cerrar esta pestaña.':'El enlace venció o dejó de estar disponible. Solicita una nueva invitación.',false);return false}
  clearTimeout(limit);limit=setTimeout(()=>finish('Se cumplió el tiempo de la sala.'),Math.max(0,Date.parse(r.expires)-Date.now()));return true
 }
 async function poll(){
