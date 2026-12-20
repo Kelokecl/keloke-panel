@@ -1,15 +1,41 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, User, Info, Loader, CheckCheck, Check, RefreshCw, ArrowLeft } from 'lucide-react';
+import ChatTools from "./ChatTools";
+import { Search, X, Reply, ChevronDown, Copy, MessageCircle, Send, User, Info, Loader, CheckCheck, Check, RefreshCw, ArrowLeft } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import WhatsAppMediaMessage from './WhatsAppMediaMessage';
 import WhatsAppVoiceRecorder from './WhatsAppVoiceRecorder';
 import WhatsAppFileAttachment from './WhatsAppFileAttachment';
 
-const FETCH_LIMIT = 200;
+const FETCH_LIMIT = 60;
+const drafts = new Map();
+const summary = m => (m?.message || m?.media_filename || m?.message_type || '').slice(0,180);
+const day = m => new Date(m.created_at).toLocaleDateString('es-CL',{day:'numeric',month:'short',year:'numeric'});
+function mergeRows(before,after){
+  const unique=new Map(before.map(m=>[m.id,m]));
+  for(const m of after)unique.set(m.id,m);
+  return [...unique.values()].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)||Number(a.id)-Number(b.id));
+}
 
 export default function WhatsAppChatView({ contact, connection, onShowClientInfo, onBack }) {
   const [messages, setMessages] = useState([]);
-  const [messageText, setMessageText] = useState('');
+  const phone=contact?.phone_number;
+  const [messageText, setMessageText] = useState(()=>drafts.get(phone)||'');
+  const [reply,setReply]=useState(null);
+  const [search,setSearch]=useState(null);
+  const [live,setLive]=useState(false);
+  const [syncError,setSyncError]=useState(false);
+  const input=useRef(null), near=useRef(true), version=useRef(0);
+  useEffect(()=>{
+    if(!phone)return;
+    if(messageText)drafts.set(phone,messageText);else drafts.delete(phone);
+    if(input.current){input.current.style.height='auto';input.current.style.height=Math.min(input.current.scrollHeight,132)+'px'}
+  },[messageText,phone]);
+  function insert(value){
+    const el=input.current;
+    const a=el.selectionStart,b=el.selectionEnd;
+    setMessageText(messageText.slice(0,a)+value+messageText.slice(b));
+    requestAnimationFrame(()=>{if(input.current===el){el.focus({preventScroll:true});el.setSelectionRange(a+value.length,a+value.length)}});
+  }
   const [isSending, setIsSending] = useState(false);
   const [handoff, setHandoff] = useState(null);
   const [changingHandoff, setChangingHandoff] = useState(false);
@@ -27,12 +53,12 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // ✅ auto refresh (toggle)
-  const autoRefresh = true;
+
 
   // Scroll inteligente
   const messagesEndRef = useRef(null);
   const listRef = useRef(null);
-  const lastMessageIdRef = useRef(null);
+
   const [isNearBottom, setIsNearBottom] = useState(true);
 
   // ✅ evita requests encadenadas
@@ -43,85 +69,34 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, []);
 
-  const preserveScrollOnUpdate = useCallback(
-    (apply) => {
-      const el = listRef.current;
-      if (!el) return apply();
-
-      // Si NO está cerca del fondo, preserva distancia desde abajo
-      if (!isNearBottom) {
-        const distanceFromBottom = el.scrollHeight - el.scrollTop;
-        apply();
-        requestAnimationFrame(() => {
-          const el2 = listRef.current;
-          if (!el2) return;
-          el2.scrollTop = Math.max(0, el2.scrollHeight - distanceFromBottom);
-        });
-        return;
+  const loadMessages = useCallback(async ({showSpinner=false}={})=>{
+    if(!phone)return;
+    if(inFlightRef.current){queuedRef.current=true;return}
+    inFlightRef.current=true;
+    const current=version.current;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),12000);
+    if(showSpinner)setIsInitialLoading(true);
+    else setIsRefreshing(true);
+    try{
+      const {data,error}=await supabase.from('whatsapp_messages').select('*')
+        .eq('phone_number',phone).order('created_at',{ascending:false}).order('id',{ascending:false})
+        .limit(FETCH_LIMIT).abortSignal(controller.signal);
+      if(error)throw error;
+      if(!mountedRef.current)return;
+      const rows=data.slice().reverse();
+      setMessages(prev=>current===version.current?mergeRows(prev,rows):mergeRows(rows,prev));
+      setSyncError(false);
+    }catch{if(mountedRef.current)setSyncError(true)}
+    finally{
+      clearTimeout(timeout);
+      inFlightRef.current=false;
+      if(mountedRef.current){
+        setIsInitialLoading(false);setIsRefreshing(false);
+        if(queuedRef.current){queuedRef.current=false;void loadMessages()}
       }
-
-      // Si está cerca del fondo, aplica y baja
-      apply();
-      requestAnimationFrame(() => scrollToBottom());
-    },
-    [isNearBottom, scrollToBottom]
-  );
-
-  const loadMessages = useCallback(
-    async ({ reason = 'manual', showSpinner = false } = {}) => {
-      if (!contact?.phone_number) return;
-
-      // ✅ anti-spam: si hay request en curso, encola 1
-      if (inFlightRef.current) {
-        queuedRef.current = true;
-        return;
-      }
-      inFlightRef.current = true;
-
-      const doSpinner = showSpinner && (messages?.length ?? 0) === 0;
-
-      try {
-        if (doSpinner) setIsInitialLoading(true);
-        else setIsRefreshing(true);
-
-        const { data, error } = await supabase
-          .from('whatsapp_messages')
-          .select('*')
-          .eq('phone_number', contact.phone_number)
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: false })
-          .limit(FETCH_LIMIT);
-
-        if (error) throw error;
-
-        const normalized = (data || []).slice().reverse();
-        const lastId = normalized.length ? normalized[normalized.length - 1].id : null;
-
-        // Si no hay cambios, no re-render
-        if (lastMessageIdRef.current === lastId) return;
-
-        lastMessageIdRef.current = lastId;
-
-        preserveScrollOnUpdate(() => {
-          setMessages(normalized);
-        });
-      } catch (err) {
-        console.error('Error loading messages:', err);
-        // 👇 IMPORTANTE: no borramos mensajes si falla refresh
-      } finally {
-        setIsInitialLoading(false);
-        setIsRefreshing(false);
-        inFlightRef.current = false;
-
-        // ✅ si se acumuló refresh mientras cargaba, ejecuta 1 vez
-        if (queuedRef.current) {
-          queuedRef.current = false;
-          loadMessages({ reason: 'queued', showSpinner: false });
-        }
-      }
-    },
-    [contact?.phone_number, preserveScrollOnUpdate, messages?.length]
-  );
+    }
+  },[phone]);
 
   async function loadOlder() {
     const cursor = older[0] || messages[0];
@@ -152,133 +127,57 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
     }
   }
 
-  const markMessagesAsRead = useCallback(async () => {
-    if (!contact?.phone_number) return;
-
-    try {
-      const { error } = await supabase
-        .from('whatsapp_messages')
-        .update({ is_read: true })
-        .eq('phone_number', contact.phone_number)
-        .eq('direction', 'inbound')
-        .eq('is_read', false);
-
-      if (error) throw error;
-    } catch (err) {
-      console.error('Error marking messages as read:', err);
-    }
-  }, [contact?.phone_number]);
-
-  /**
-   * ✅ PARCHE: Realtime + Poll inteligente (sin loops / sin spam / no se muere al dejarlo quieto)
-   * - Mantiene realtime solo INSERT (como ya lo tenías)
-   * - Agrega poll cada 4–6s SOLO si la pestaña está visible
-   * - Al volver a la pestaña (visibilitychange), refresca una vez
-   */
-  useEffect(() => {
-    if (!contact?.phone_number) return;
-
-    lastMessageIdRef.current = null;
-    setIsNearBottom(true);
-    setIsInitialLoading(true);
-
-    let alive = true;
-    let pollTimer = null;
-    let lastRealtimeAt = 0;
-    let lastPollAt = 0;
-
-    const pollTick = async () => {
-      if (!alive) return;
-
-      // si autoRefresh está off, no hacer nada
-      if (!autoRefresh) {
-        pollTimer = setTimeout(pollTick, 2000);
-        return;
-      }
-
-      // si la pestaña está oculta, baja frecuencia (no mates recursos)
-      if (document.hidden) {
-        pollTimer = setTimeout(pollTick, 6000);
-        return;
-      }
-
-      // evita poll pegado si acaba de llegar realtime
-      const now = Date.now();
-      if (now - lastRealtimeAt < 1500) {
-        pollTimer = setTimeout(pollTick, 4000);
-        return;
-      }
-
-      // evita poll demasiado frecuente aunque algo llame pollTick seguido
-      if (now - lastPollAt < 3000) {
-        pollTimer = setTimeout(pollTick, 4000);
-        return;
-      }
-
-      lastPollAt = now;
-
-      try {
-        await loadMessages({ reason: 'poll', showSpinner: false });
-        // marca leído solo si estás mirando (tab visible)
-        await markMessagesAsRead();
-      } catch (e) {
-        console.error('pollTick error', e);
-      } finally {
-        pollTimer = setTimeout(pollTick, 4000);
-      }
+  useEffect(()=>{
+    if(!phone)return;
+    let alive=true,connected=false;
+    const refresh=()=>{if(!document.hidden && navigator.onLine)void loadMessages()};
+    const apply=({new:row,eventType})=>{
+      if(!alive||!row?.id||row.phone_number!==phone)return;
+      version.current++;
+      setMessages(prev=>eventType==='UPDATE'?prev.map(m=>m.id===row.id?row:m):mergeRows(prev,[row]));
+      if(eventType==='UPDATE')setOlder(prev=>prev.map(m=>m.id===row.id?row:m));
     };
+    const options={schema:'public',table:'whatsapp_messages',filter:'phone_number=eq.'+phone};
+    const channel=supabase.channel('chat_'+phone+'_'+crypto.randomUUID())
+      .on('postgres_changes',{...options,event:'INSERT'},apply)
+      .on('postgres_changes',{...options,event:'UPDATE'},apply)
+      .subscribe(state=>{
+        if(!alive)return;
+        connected=state==='SUBSCRIBED';setLive(connected);
+        if(connected)refresh();
+      });
+    void loadMessages({showSpinner:true});
+    let ticks=0;
+    const timer=setInterval(()=>{if(!connected||++ticks%6===0)refresh()},5000);
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('online',refresh);
+    return ()=>{alive=false;clearInterval(timer);document.removeEventListener('visibilitychange',refresh);
+      window.removeEventListener('online',refresh);void supabase.removeChannel(channel)};
+  },[phone,loadMessages]);
 
-    const onVisibility = () => {
-      if (!alive) return;
-      if (!document.hidden && autoRefresh) {
-        // al volver al tab, refresca 1 vez
-        loadMessages({ reason: 'visibility', showSpinner: false });
-        markMessagesAsRead();
-      }
+  useEffect(()=>{
+    const mark=async()=>{
+      if(document.hidden||!phone||!isNearBottom||search!==null||isInitialLoading)return;
+      const ids=messages.filter(m=>m.direction==='inbound' && m.is_read===false).map(m=>m.id);
+      if(!ids.length)return;
+      const {error}=await supabase.from('whatsapp_messages').update({is_read:true})
+        .eq('phone_number',phone).eq('direction','inbound').eq('is_read',false).in('id',ids);
+      if(!error&&mountedRef.current)setMessages(prev=>prev.map(m=>ids.includes(m.id)?{...m,is_read:true}:m));
     };
+    const timer=setTimeout(mark,300);
+    document.addEventListener('visibilitychange',mark);
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',mark)};
+  },[messages,phone,isNearBottom,search,isInitialLoading]);
 
-    // Primera carga
-    loadMessages({ reason: 'initial', showSpinner: true });
-    markMessagesAsRead(); // ✅ solo aquí (carga inicial)
-
-    // ✅ Realtime: SOLO INSERT (evita loop con markMessagesAsRead que hace UPDATE)
-    const channel = supabase
-      .channel(`chat_${contact.phone_number}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'whatsapp_messages',
-          filter: `phone_number=eq.${contact.phone_number}`,
-        },
-        () => {
-          if (!autoRefresh) return;
-          lastRealtimeAt = Date.now();
-          loadMessages({ reason: 'realtime-insert', showSpinner: false });
-          markMessagesAsRead();
-        }
-      )
-      .subscribe();
-
-    document.addEventListener('visibilitychange', onVisibility);
-
-    // inicia poll inteligente
-    pollTimer = setTimeout(pollTick, 1200);
-
-    return () => {
-      alive = false;
-      if (pollTimer) clearTimeout(pollTimer);
-      document.removeEventListener('visibilitychange', onVisibility);
-      supabase.removeChannel(channel);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contact?.phone_number, autoRefresh]);
-
-  useEffect(() => {
-    // Solo auto-scroll si el usuario está cerca del fondo
-    if (isNearBottom) scrollToBottom();
-  }, [messages, isNearBottom, scrollToBottom]);
+  const newest=messages.at(-1)?.id;
+  useEffect(()=>{
+    if(search!==null || !listRef.current)return;
+    const el=listRef.current;
+    const bottom=()=>{if(near.current)el.scrollTop=el.scrollHeight};
+    bottom();
+    el.addEventListener('load',bottom,true);
+    return ()=>el.removeEventListener('load',bottom,true);
+  },[newest,search,isInitialLoading]);
 
   const checkHandoff = useCallback(async () => {
     if (!contact?.phone_number) return;
@@ -316,7 +215,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
 
     try {
       const { data, error } = await supabase.functions.invoke('whatsapp-manual-reply', {
-        body: { phone: contact.phone_number, message: messageToSend },
+        body: { phone: contact.phone_number, message: messageToSend, replyTo:reply?.whatsapp_message_id },
       });
       const result = error?.context instanceof Response ? await error.context.json().catch(() => null) : data;
       if (error || !result?.ok) {
@@ -337,10 +236,13 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
       }
 
       setHandoff(true);
+      if(drafts.get(phone)?.trim()===messageToSend)drafts.delete(phone);
+      setReply(null);
       setMessageText((current) => current.trim() === messageToSend ? '' : current);
       if (!result.saved) setSendNotice('WhatsApp aceptó el mensaje, pero no se pudo guardar en el historial. No lo reenvíes.');
       setIsNearBottom(true);
-      await loadMessages({ reason: 'send', showSpinner: false });
+      near.current=true;
+      void loadMessages();
       setTimeout(scrollToBottom, 50);
     } catch {
       setSendNotice('No se pudo confirmar el envío. Revisa el chat antes de volver a enviarlo.');
@@ -360,6 +262,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
       body.append('phone', contact.phone_number);
       body.append('file', file, file.name);
       body.append('caption', caption);
+      if(reply)body.append('replyTo',reply.whatsapp_message_id);
       const { data, error } = await supabase.functions.invoke('whatsapp-manual-reply', { body });
       const result = error?.context instanceof Response ? await error.context.json().catch(() => null) : data;
       if (error || !result?.ok) {
@@ -375,8 +278,9 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
         throw new Error(issues[result?.code] || 'No se pudo confirmar el envío. Revisa el chat antes de reintentar.');
       }
       setHandoff(true);
+      setReply(null);
       if (!result.saved || !result.archived) setSendNotice('WhatsApp aceptó el archivo, pero no quedó guardado completo en el historial. No lo reenvíes.');
-      await loadMessages({ reason: 'send-attachment' });
+      near.current=true;setIsNearBottom(true);void loadMessages();
     } finally {
       setIsSending(false);
       sendLock.current = false;
@@ -390,6 +294,8 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
   }
 
   const visibleMessages = [...new Map([...older, ...messages].map((m) => [m.id, m])).values()];
+  const lookup=new Map(visibleMessages.map(m=>[m.whatsapp_message_id,m]));
+  const shown=visibleMessages.filter(m=>!search || [m.message,m.media_filename,m.caption].join(' ').toLowerCase().includes(search.toLowerCase()));
   const visibleMessageIds = new Set(visibleMessages.map((m) => m.whatsapp_message_id).filter(Boolean));
   const reactions = new Map();
   for (const entry of visibleMessages) {
@@ -405,11 +311,10 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
 
   function getStatusIcon(status) {
     switch (status) {
-      case 'read':
-      case 'delivered':
-        return <CheckCheck className="w-4 h-4 text-blue-400" />;
-      case 'sent':
-        return <CheckCheck className="w-4 h-4" />;
+      case 'read': return <CheckCheck aria-label="Leído" size={16} color="#007ca8"/>;
+      case 'delivered': return <CheckCheck aria-label="Entregado" size={16} color="#536661"/>;
+      case 'failed': return <span className="text-red-700">Falló</span>;
+      case 'sent': return <Check aria-label="Enviado" size={16} color="#536661"/>;
       default:
         return <Check className="w-4 h-4" />;
     }
@@ -418,13 +323,13 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
   if (!contact) {
     return (
       <div className="flex items-center justify-center h-full bg-gray-50">
-        <p className="text-gray-500">Selecciona una conversación para comenzar</p>
+        <div className="kw-empty"><MessageCircle size={50}/><h2>Keloke Atención</h2><p>Selecciona una conversación para comenzar</p></div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col min-h-0 h-full bg-[#efeae2]">
+    <div className="kw-chat flex flex-col min-h-0 h-full">
       {/* Header */}
       <div className="shrink-0 bg-white border-b px-2 md:px-4 py-2.5 flex items-center gap-2 md:gap-3">
         <button type="button" onClick={onBack} aria-label="Volver a chats" className="p-2 rounded-full hover:bg-gray-100 md:hidden">
@@ -441,26 +346,21 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
 
             {connection && (
               <span className="flex items-center gap-1 text-xs text-green-600">
-                <span className="w-2 h-2 bg-green-500 rounded-full"></span>
-                WhatsApp conectado
+                <span className="w-2 h-2 rounded-full" style={{background:live&&!syncError?'#059669':'#d97706'}}></span>
+                {syncError?'Sin sincronizar':live?'En vivo':'Sincronizando'}
               </span>
             )}
 
-            {isRefreshing && !isInitialLoading && (
-              <span className="text-xs text-gray-500 flex items-center gap-1">
-                <Loader className="w-3 h-3 animate-spin" />
-                actualizando
-              </span>
-            )}
           </div>
         </div>
 
+        <button title="Buscar en el chat" className="kw-btn" onClick={()=>setSearch(search===null?'':null)}><Search size={18}/></button>
         <button
           onClick={() => loadMessages({ reason: 'manual', showSpinner: false })}
           className="p-2 hover:bg-gray-100 rounded-full"
           title="Refrescar"
         >
-          <RefreshCw className="w-5 h-5 text-gray-600" />
+          <RefreshCw className={isRefreshing?"w-5 h-5 animate-spin":"w-5 h-5 text-gray-600"} />
         </button>
 
         <button onClick={() => onShowClientInfo(contact)} className="p-2 hover:bg-gray-100 rounded-full" title="Info">
@@ -475,14 +375,15 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
         </button>
       </div>
 
-      {/* Mensajes */}
+      {search!==null&&<div className="kw-search"><input autoFocus className="min-w-0 flex-1" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar en mensajes cargados" onKeyDown={e=>{if(e.key==='Escape')setSearch(null)}}/><span>{shown.length}</span><button title="Cerrar búsqueda" onClick={()=>setSearch(null)}><X size={18}/></button></div>}
+      {syncError&&<button onClick={()=>loadMessages()} className="bg-amber-100 py-1 text-sm">No se pudo actualizar. Reintentar</button>}
       <div
         ref={listRef}
         onScroll={() => {
           const el = listRef.current;
           if (!el) return;
-          const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-          setIsNearBottom(near);
+          const close = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+          near.current=close;setIsNearBottom(close);
         }}
         className="flex-1 min-h-0 overflow-y-auto p-3 md:p-4 space-y-2"
       >
@@ -499,7 +400,9 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
             <Loader className="w-6 h-6 animate-spin text-green-500" />
           </div>
         ) : (
-          visibleMessages.map((msg) => {
+          shown.map((msg,i) => {
+            const replyId=msg.platform_response?.keloke_reply_to;
+            const parent=lookup.get(replyId);
             if (msg.message_type === 'reaction' && visibleMessageIds.has(msg.platform_response?.keloke_reaction_to)) return null;
             if (msg.message_type === 'reaction' && msg.platform_response?.keloke_reaction_to && !msg.message) return null;
             const emojis = [...(reactions.get(msg.whatsapp_message_id)?.values() ?? [])]
@@ -511,22 +414,26 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
             };
 
             return (
+              <div key={normalized.id}>
+              {(!i||day(shown[i-1])!==day(msg))&&<div className="kw-date">{day(msg)}</div>}
               <div
-                key={normalized.id}
                 className={`flex ${normalized.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-md px-4 py-2 rounded-lg ${
+                  className={`kw-bubble px-3 py-2 ${
                     normalized.direction === 'outbound' ? 'bg-[#d9fdd3]' : 'bg-white'
                   }`}
                 >
+                  {replyId && <div className="kw-quote">{summary(parent)||'Mensaje citado'}</div>}
                   <WhatsAppMediaMessage message={normalized} />
                   {emojis.length > 0 && <div aria-label="Reacciones" className="mt-1 flex gap-1 text-sm">
                     {emojis.map((emoji, i) => <span key={i} className="rounded-full border px-1.5 bg-white">{emoji}</span>)}
                   </div>}
 
                   <div className="flex items-center justify-end gap-1 mt-1">
-                    <span className="text-[10px] text-gray-500">
+                    {msg.message && <button title="Copiar mensaje" className="kw-action" onClick={async()=>{try{await navigator.clipboard.writeText(msg.message)}catch{setSendNotice('Selecciona el texto para copiarlo.')}}}><Copy size={14}/></button>}
+                    {msg.whatsapp_message_id && <button title="Responder citando" className="kw-action mr-auto" disabled={isSending} onClick={()=>{setReply(msg);setSearch(null);input.current?.focus()}}><Reply size={16}/></button>}
+                    <span className="text-[11px] text-gray-500">
                       {new Date(normalized.created_at || normalized.timestamp || Date.now()).toLocaleTimeString('es-CL', {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -535,7 +442,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
                     {normalized.direction === 'outbound' && getStatusIcon(normalized.status)}
                   </div>
                 </div>
-              </div>
+              </div></div>
             );
           })
         )}
@@ -543,17 +450,19 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input */}
+      {!isNearBottom&&search===null&&<button className="kw-down" onClick={scrollToBottom}><ChevronDown size={16}/>Ir al último mensaje</button>}
+      {reply&&<div className="kw-quote flex items-center gap-2"><div className="flex-1 truncate"><strong>Responder · </strong>{summary(reply)}</div><button title="Quitar cita" onClick={()=>setReply(null)}><X size={19}/></button></div>}
       <div className="shrink-0 bg-white border-t px-2 py-2 md:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {sendNotice && <p role="alert" className="px-4 py-2 text-sm text-amber-800 bg-amber-50">{sendNotice}</p>}
-        <div className="flex items-end gap-2 relative">
+        <div className="kw-compose flex items-end relative">
+          <ChatTools insert={insert}/>
           <WhatsAppFileAttachment onSendFile={sendAttachment} disabled={isSending} />
 
           <textarea
-            value={messageText}
+            ref={input} maxLength={4096} value={messageText}
             onChange={(e) => setMessageText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
                 e.preventDefault();
                 sendMessage();
               }
@@ -565,7 +474,7 @@ export default function WhatsAppChatView({ contact, connection, onShowClientInfo
 
           {messageText.trim() ? (
             <button
-              onClick={sendMessage}
+              title="Enviar mensaje" onClick={sendMessage}
               disabled={isSending}
               className="p-3 bg-green-500 text-white rounded-full hover:bg-green-600 disabled:bg-gray-300 disabled:cursor-not-allowed"
             >

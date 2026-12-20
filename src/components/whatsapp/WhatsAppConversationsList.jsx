@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase';
 import WhatsAppConversationItem from './WhatsAppConversationItem';
 
 const PAGE_SIZE = 25;
-const REFRESH_MS = 45_000;
+const REFRESH_MS = 30_000;
 
 export default function WhatsAppConversationsList({ onSelectContact, selectedContact }) {
   const [contacts, setContacts] = useState([]);
@@ -67,7 +67,7 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
 
     function queueRefresh() {
       clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(load, 400);
+      debounceTimer = setTimeout(load, 150);
     }
 
     setIsLoading(true);
@@ -77,7 +77,7 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
     document.addEventListener('visibilitychange', queueRefresh);
     const channel = supabase.channel('keloke-inbox-page-' + crypto.randomUUID())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'whatsapp_messages' }, queueRefresh)
-      .subscribe();
+      .subscribe(state=>{if(state==='SUBSCRIBED')queueRefresh()});
     return () => {
       disposed = true;
       controller?.abort();
@@ -104,10 +104,10 @@ export default function WhatsAppConversationsList({ onSelectContact, selectedCon
         </div>
       </div>
 
-      <div className="flex gap-2 border-b px-3 py-2" aria-label="Filtros de conversaciones">
+      <div className="flex flex-wrap gap-1 border-b px-2 py-2" aria-label="Filtros de conversaciones">
         {[['all','Todos'],['unread','No leídos'],['pending','Por atender']].map(([value,label]) => (
           <button key={value} type="button" aria-pressed={filter === value}
-            className={`rounded-full px-3 py-1.5 text-sm ${filter === value ? 'bg-emerald-100 text-emerald-900 font-semibold' : 'bg-gray-100 text-gray-600'}`}
+            className={`rounded-full px-2 py-1.5 text-sm ${filter === value ? 'bg-emerald-100 text-emerald-900 font-semibold' : 'bg-gray-100 text-gray-600'}`}
             onClick={() => { setFilter(value); setPage(0); }}>
             {label}
           </button>

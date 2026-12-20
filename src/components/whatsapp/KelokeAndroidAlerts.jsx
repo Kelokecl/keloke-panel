@@ -1,3 +1,4 @@
+import KelokeTone,{incomingTone} from './KelokeTone';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
@@ -56,8 +57,15 @@ export default function KelokeAndroidAlerts({ user }) {
       window.removeEventListener('keloke-before-sign-out',revokeBeforeSignOut);
     };
   },[ready,user?.id]);
+  useEffect(()=>{
+    if(!ready)return;
+    const channel=supabase.channel('kw-foreground-'+user.id)
+      .on('postgres_changes',{event:'INSERT',schema:'public',table:'whatsapp_messages',filter:'direction=eq.inbound'},()=>incomingTone())
+      .subscribe();
+    return ()=>{void supabase.removeChannel(channel)};
+  },[ready,user?.id]);
   if(!ready)return null;
-  return <section className="message-alert-bar" aria-label="Avisos de Android">
+  return <section className="message-alert-bar" aria-label="Avisos de Android"><KelokeTone/>
     {status==='enabled'?<><span>Notificaciones nativas activadas en este teléfono</span>
       <button onClick={()=>window.dispatchEvent(new Event('keloke-native-disable'))}>Desactivar</button></>:
       <button disabled={status==='busy'||status==='firebase_pending'} onClick={()=>window.dispatchEvent(new Event('keloke-native-enable'))}>

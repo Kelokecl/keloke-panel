@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useWhatsAppPush } from './useWhatsAppPush';
 import KelokeAndroidAlerts, { isKelokeAndroid } from './whatsapp/KelokeAndroidAlerts';
 
+import KelokeTone,{incomingTone} from './whatsapp/KelokeTone';
 const channels = new Set(['instagram']);
 export default function MessageAlerts() {
   const { user } = useAuth();
@@ -57,6 +58,7 @@ function BrowserMessageAlerts() {
       if (seen.current.has(key)) return;
       seen.current.add(key);
       if (seen.current.size > 500) seen.current.delete(seen.current.values().next().value);
+      if(key.startsWith("keloke-wa-")) incomingTone();
       setNotice({ title, target });
       if (desktop) void notify(title, target, key);
     };
@@ -108,7 +110,7 @@ function BrowserMessageAlerts() {
     }
   }, [user?.role, push.state]);
   if (user?.role !== 'admin') return null;
-  return <div className="message-alert-bar" aria-label="Alertas de mensajes">
+  return <div className="message-alert-bar" aria-label="Alertas de mensajes"><KelokeTone/>
     <button type="button" onClick={downloadAndroid} disabled={downloadStatus==='Preparando descarga…'}>Descargar APK Android</button>
     {downloadStatus&&<span role="status">{downloadStatus}</span>}
     <span>{push.state === 'on' ? 'Avisos de WhatsApp activados en este dispositivo' : 'WhatsApp: recibe avisos aunque cierres la app'}</span>

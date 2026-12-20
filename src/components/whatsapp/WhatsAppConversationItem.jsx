@@ -72,7 +72,7 @@ export default function WhatsAppConversationItem({
       }`}
     >
       {/* Avatar */}
-      <div className="flex-shrink-0 w-12 h-12 rounded-full bg-green-500 flex items-center justify-center text-white font-semibold">
+      <div className="flex-shrink-0 w-12 h-12 rounded-full kw-person flex items-center justify-center text-white font-semibold">
         {contact.profile_picture_url ? (
           <img 
             src={contact.profile_picture_url} 
@@ -80,7 +80,7 @@ export default function WhatsAppConversationItem({
             className="w-full h-full rounded-full object-cover"
           />
         ) : (
-          <User className="w-6 h-6" />
+          contact.contact_name ? contact.contact_name.trim().split(/ +/).slice(0,2).map(part=>part[0]).join("").toUpperCase() : <User className="w-6 h-6" />
         )}
       </div>
 

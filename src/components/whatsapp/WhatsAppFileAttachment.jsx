@@ -1,9 +1,11 @@
+import AttachmentViewer,{canPreview,formatOf} from './AttachmentViewer';
 import { useEffect, useState, useRef } from 'react';
 import { Paperclip, X, Send, Loader, File, Image, Video } from 'lucide-react';
 
 const MAX_FILE_BYTES = 16 * 1024 * 1024; // 16MB
 
 export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
+  const [show,setShow]=useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [caption, setCaption] = useState('');
@@ -35,17 +37,8 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
 
     setSelectedFile(file);
 
-    // Preview si es imagen o video
-    if (file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = (ev) => setPreview(ev.target.result);
-      reader.readAsDataURL(file);
-    } else if (file.type.startsWith('video/')) {
-      const url = URL.createObjectURL(file);
-      setPreview(url);
-    } else {
-      setPreview(null);
-    }
+    setPreview(URL.createObjectURL(file));
+    setShow(false);
   }
 
   function cancelSelection() {
@@ -82,14 +75,15 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
   }
 
   if (selectedFile) {
+    const ext=formatOf(selectedFile.name,selectedFile.type);
     const isImage = selectedFile.type.startsWith('image/');
     const isVideo = selectedFile.type.startsWith('video/');
     const showCaption = !selectedFile.type.startsWith('audio/'); // documentos también pueden llevar caption (WhatsApp lo soporta)
 
     return (
-      <div className="absolute bottom-full left-0 right-0 mb-2 bg-white rounded-lg shadow-lg p-4 border">
+      <div className="absolute z-30 max-h-[55dvh] overflow-auto bottom-full left-0 right-0 mb-2 bg-white rounded-lg shadow-lg p-4 border">
         <div className="flex items-start gap-3">
-          {/* Preview */}
+          {show&&<AttachmentViewer url={preview} name={selectedFile.name} ext={ext} onClose={()=>setShow(false)}/>}
           <div className="flex-shrink-0">
             {preview && isImage ? (
               <img
@@ -101,7 +95,7 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
               <video
                 src={preview}
                 className="w-24 h-24 object-cover rounded-lg"
-                muted
+                controls playsInline
               />
             ) : (
               <div className="w-24 h-24 bg-gray-100 rounded-lg flex items-center justify-center">
@@ -110,8 +104,10 @@ export default function WhatsAppFileAttachment({ onSendFile, disabled }) {
             )}
           </div>
 
-          {/* Info + caption */}
+
           <div className="flex-1 min-w-0">
+            {(isImage||canPreview(ext))&&<button className="text-sm underline text-emerald-800" onClick={()=>setShow(true)}>Vista previa</button>}
+            {selectedFile.type.startsWith('audio/')&&<audio className="w-full" src={preview} controls/>}
             <p className="text-sm font-medium text-gray-900 truncate">{selectedFile.name}</p>
             <p className="text-xs text-gray-500">{(selectedFile.size / 1024).toFixed(0)} KB</p>
 

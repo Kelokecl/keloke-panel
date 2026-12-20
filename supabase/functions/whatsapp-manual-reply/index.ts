@@ -103,6 +103,13 @@ Deno.serve(async (req) => {
       return fail(503, "connection");
     }
 
+    const replyTo = multipart ? form?.get("replyTo") : input?.replyTo;
+    if (replyTo != null) {
+      if (typeof replyTo !== "string" || !replyTo.length || replyTo.length > 512) return fail(400,"invalid");
+      const { data: parent,error } = await db.from("whatsapp_messages").select("id")
+        .eq("phone_number",contact).eq("whatsapp_message_id",replyTo).maybeSingle();
+      if(error || !parent)return fail(400,"invalid");
+    }
     const { error: pauseError } = await db.from("whatsapp_chat_handoff")
       .upsert({ phone_number: to, paused: true, changed_at: new Date().toISOString() });
     if (pauseError) return fail(503, "unavailable");
@@ -134,6 +141,7 @@ Deno.serve(async (req) => {
       graphPayload = { messaging_product:"whatsapp", recipient_type:"individual", to, type, [type]:media };
     }
 
+    if(replyTo)graphPayload.context = { message_id:replyTo };
     let graph: Response;
     try {
       graph = await fetch(`${graphRoot}/${connection.phone_number_id}/messages`, {
@@ -169,7 +177,7 @@ Deno.serve(async (req) => {
       phone_number: contact, to_number: to, contact_name: history.contact_name,
       message: content, message_content: content, direction: "outbound",
       status: "sent", message_type: op === "media" ? type : "text", is_read: true, whatsapp_message_id: waId,
-      platform_response: { ...result, reply_source:"manual", keloke_private_media:storedPath },
+      platform_response: { ...result, reply_source:"manual", keloke_reply_to:replyTo||null, keloke_private_media:storedPath },
       ...(op === "media" && file instanceof File ? { media_id:mediaId, media_filename:name || "archivo", media_mime_type:mime, media_size:file.size } : {}),
     });
     if (saveError) console.error("Manual reply accepted but history insert failed", saveError.code);

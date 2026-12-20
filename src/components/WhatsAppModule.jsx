@@ -1,3 +1,4 @@
+import './whatsapp/inbox.css';
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
@@ -112,11 +113,11 @@ export default function WhatsAppModule() {
       {/* HEADER VERDE:
           - Desktop: siempre visible
           - Móvil: se oculta cuando entras a un chat (selectedContact) */}
-      <div className={`${isMobileChatOpen ? 'hidden md:flex' : 'flex'} bg-green-600 text-white px-4 md:px-6 py-4 items-center justify-between shadow-md`}>
+      <div className={`${isMobileChatOpen ? 'hidden md:flex' : 'flex'} kw-brand bg-green-600 text-white px-4 md:px-6 py-4 items-center justify-between shadow-md`}>
         <div className="flex items-center gap-3 min-w-0">
           <MessageCircle className="w-8 h-8 shrink-0" />
           <div className="min-w-0">
-            <h1 className="text-xl font-bold truncate">Keloke WhatsApp</h1>
+            <h1 className="text-xl font-bold truncate">Keloke Atención</h1>
             <p className="text-sm text-green-100 truncate">{connection.phone_number_id ? 'Atención y ventas' : 'Conexión guardada'}</p>
           </div>
         </div>
