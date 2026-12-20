@@ -46,7 +46,8 @@ async function poll(){
  show('Habla con Keloke','Elige cómo entrar. Solo compartirás audio y video tras la admisión. Si el navegador de WhatsApp no permite usar la cámara, abre el enlace en Chrome o Safari.');actions(true)
  } else if(!host&&r.sdp&&!hasAnswer){
  hasAnswer=true;try{await pc.setRemoteDescription({type:'answer',sdp:r.sdp})}catch{return finish('No se pudo completar la conexión.')}}
- if(!ended)timer=setTimeout(poll,hasAnswer?12000:2300)
+ if(hasAnswer&&!ended){if(r.relay)bridge();else decide()}
+ if(!ended)timer=setTimeout(poll,hasAnswer?5000:2300);
 }
 function gathered(){
  return new Promise(resolve=>{if(pc.iceGatheringState==='complete')return resolve();
@@ -72,7 +73,7 @@ function decide(){
 async function bridge(){
  if(fallback||ended||!hasAnswer)return;
  fallback=true;clearTimeout(disconnect);clearTimeout(deadline);
- pc.onconnectionstatechange=null;pc.close();$('remote').hidden=true;$('remote').srcObject=null;
+ pc.onconnectionstatechange=null;pc.close();$('resume').hidden=true;$('remote').hidden=true;$('remote').srcObject=null;
  show('Probando otra ruta','Usaremos la conexión de respaldo de Keloke. La calidad del video puede bajar.');
  try{
  const res=await signal('relay');if(!check(res)||!res.bridge||ended)return;
@@ -140,7 +141,7 @@ async function bridge(){
 
 async function enter(video){
  if(ended||busy||active)return;busy=true;clearTimeout(timer);actions(false);show('Preparando la llamada','Permite el acceso al micrófono'+(video?' y la cámara':'')+'.');
- try{if(!audioCtx){audioCtx=new AudioContext({sampleRate:16000});audioCtx.resume().catch(()=>{})}}catch{}
+ try{if(!audioCtx)audioCtx=new AudioContext({sampleRate:16000});audioCtx.resume().catch(()=>{})}catch{}
  try{stream=synthetic?sample(video):await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:video?{facingMode:'user',width:{ideal:960},height:{ideal:540}}:false})}catch{
  busy=false;show('Revisa los permisos','Permite el micrófono y la cámara en el navegador. También puedes elegir solo audio.');actions(true);return}
  if(ended){stream.getTracks().forEach(t=>t.stop());return}
@@ -149,7 +150,7 @@ async function enter(video){
  if((host&&!r.sdp)||(!host&&r.state!=='open'))return finish('La invitación ya no está disponible.',false);
  pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
  const other=new MediaStream();$('remote').srcObject=other;
- pc.ontrack=e=>{other.addTrack(e.track);$('remote').hidden=false;$('remote').play().catch(()=>{$('resume').hidden=false})};
+ pc.ontrack=e=>{other.addTrack(e.track);$('remote').hidden=false;$('remote').play().catch(()=>{if(!ended&&!fallback)$('resume').hidden=false})};
  pc.onconnectionstatechange=()=>{
  if(ended)return;
  if(pc.connectionState==='connected'){if(synthetic)setTimeout(async()=>{if(ended)return;const stats=Array.from((await pc.getStats()).values()).filter(x=>x.type==='inbound-rtp');$('info').textContent='Prueba · '+stats.map(x=>x.kind+' '+x.bytesReceived+' bytes '+(x.framesDecoded||'')).join(' · ')},4000);clearTimeout(disconnect);$('card').hidden=true;$('info').textContent='En línea · Conexión directa';}
